@@ -1,0 +1,173 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/*
+ * The design system, ported from the approved prototype —
+ * `hallmark/tokens.css` for the values.
+ *
+ * Values are kept in the prototype's own oklch so they diff against it
+ * directly. Do not convert them to hex or to Tailwind's default palette.
+ *
+ * `@theme` is what makes a token a Tailwind utility: `--color-paper` here is
+ * what lets `bg-paper` exist. Only tokens that are unambiguously additive live
+ * there — colours, fonts and radii. The prototype's type scale and spacing stay
+ * in `:root` below, because `--text-*` is Tailwind's own namespace and putting
+ * the prototype's scale there would partly override Tailwind's and partly
+ * extend it. That decision belongs to the first component that needs it, not to
+ * the scaffold.
+ *
+ * The palette is dark: `paper` is a deep green and `ink` is near-white.
+ */
+@theme inline {
+  --color-paper: var(--paper);
+  --color-paper-2: var(--paper-2);
+  --color-paper-3: var(--paper-3);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted-ink);
+  --color-rule: var(--rule);
+  --color-accent: var(--accent);
+  --color-accent-2: var(--accent-2);
+  --color-accent-ink: var(--accent-ink);
+  --color-focus: var(--focus);
+  --color-card: var(--card-bg);
+  --color-card-ink: var(--card-ink);
+  --color-error: var(--error);
+  --color-success: var(--success);
+
+  --font-display: var(--font-gabarito), ui-sans-serif, system-ui, sans-serif;
+  --font-body: var(--font-manrope), ui-sans-serif, system-ui, sans-serif;
+
+  --radius-card: 24px;
+  --radius-control: 16px;
+  --radius-pill: 999px;
+
+  --shadow-card: 0 14px 32px -16px oklch(22% 0.05 160 / 0.5);
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Palette — hallmark/tokens.css */
+  --paper: oklch(41% 0.1 154);
+  --paper-2: oklch(47% 0.105 154);
+  --paper-3: oklch(34% 0.09 156);
+  --ink: oklch(99% 0.005 90);
+  --ink-2: oklch(94% 0.02 120);
+  --muted-ink: oklch(90% 0.03 150);
+  --rule: oklch(55% 0.1 154);
+  --accent: oklch(83% 0.115 56);
+  --accent-2: oklch(74% 0.15 46);
+  --accent-ink: oklch(30% 0.07 40);
+  --focus: oklch(88% 0.14 85);
+  --card-bg: oklch(97% 0.012 85);
+  --card-ink: oklch(24% 0.05 160);
+  --error: oklch(52% 0.19 27);
+  --success: oklch(50% 0.12 150);
+
+  /* Type scale — the prototype's, not Tailwind's. See the note above. */
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.2rem;
+  --text-xl: 1.44rem;
+  --text-2xl: 1.728rem;
+  --text-3xl: 2.074rem;
+  --text-display-s: 1.44rem;
+  --text-display: 1.728rem;
+  --text-section: 1.2rem;
+  --text-title: 1rem;
+  --text-lead: 1rem;
+  --tracking-display: -0.025em;
+  --display-weight: 800;
+
+  /* Spacing — `--space-*` is not a Tailwind namespace, so these are plain vars */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 8px;
+  --space-sm: 12px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 40px;
+  --space-2xl: 64px;
+  --space-3xl: 96px;
+  --space-4xl: 144px;
+
+  /* Layout */
+  --container: 1440px;
+  --gutter: 64px;
+  --gap-columns: 32px;
+  --section-gap-s: 120px;
+  --section-gap: 144px;
+  --section-gap-l: 176px;
+
+  /* Rules */
+  --rule-hair: 1px;
+  --rule-bar: 2px;
+
+  /* Motion — no utilities behind these, so they stay out of `@theme` */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-micro: 120ms;
+  --dur-short: 220ms;
+  --dur-long: 420ms;
+
+  /* Stacking */
+  --z-base: 1;
+  --z-raised: 10;
+  --z-dropdown: 100;
+  --z-sticky: 200;
+  --z-sticky-nav: 300;
+  --z-modal: 400;
+  --z-toast: 500;
+  --z-tooltip: 600;
+
+  /*
+   * shadcn's semantic names, aliased onto the prototype's tokens rather than
+   * given values of their own. One palette, two vocabularies — a shadcn
+   * component and a hand-written one land on the same colours.
+   */
+  --background: var(--paper);
+  --foreground: var(--ink);
+  --card: var(--card-bg);
+  --card-foreground: var(--card-ink);
+  --popover: var(--card-bg);
+  --popover-foreground: var(--card-ink);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-ink);
+  --secondary: var(--paper-2);
+  --secondary-foreground: var(--ink);
+  --muted: var(--paper-3);
+  --muted-foreground: var(--muted-ink);
+  --accent-foreground: var(--accent-ink);
+  --destructive: var(--error);
+  --destructive-foreground: var(--ink);
+  --border: var(--rule);
+  --input: var(--rule);
+  --ring: var(--focus);
+
+  /* Controls are 16px in the prototype, and shadcn's radius mostly hits controls */
+  --radius: 1rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body), ui-sans-serif, system-ui, sans-serif;
+    font-size: var(--text-md);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /*
+   * Element defaults beyond this come from `hallmark/base.css`, ported with the
+   * components that need them rather than up front — the scaffold has no
+   * headings, controls or bars to style yet.
+   */
+}
