@@ -18,7 +18,11 @@ import {
   getTally,
   setPollOpen,
 } from "@/lib/services/poll";
-import { resetStore, store } from "@/lib/services/_store";
+import {
+  FIXTURE_CREATOR_TOKENS,
+  resetStore,
+  store,
+} from "@/lib/services/_store";
 import * as slug from "@/lib/services/slug";
 
 /** The fixture slugs, which the awkward states hang off. */
@@ -81,7 +85,15 @@ describe("getPollView", () => {
   it("never returns the creator token", async () => {
     const poll = await view(SINGLE_OPEN);
     expect(Object.keys(poll.poll)).not.toContain("creatorToken");
-    expect(JSON.stringify(poll)).not.toContain("fixture-creator");
+    /*
+     * The token's VALUE, taken from the fixture rather than written out here —
+     * so the assertion catches a leak under some other field name, which the
+     * key check above cannot. An inline literal would drift from the fixture
+     * and leave this passing while guarding nothing.
+     */
+    expect(JSON.stringify(poll)).not.toContain(
+      FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    );
   });
 
   it("orders options by position", async () => {

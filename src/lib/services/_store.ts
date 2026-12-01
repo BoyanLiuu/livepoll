@@ -51,6 +51,32 @@ const iso = (value: string) => new Date(value);
 /** A fixture's votes come from these, so a real voter's token never collides. */
 const fixtureVoter = (n: number) => `fixture-voter-${n}`;
 
+/*
+ * Ids are real uuids, not "p1" and "o1", because the action layer validates
+ * them as uuids and Postgres will store them as `uuid` columns. A fixture that
+ * could not pass the app's own validation would not be a fixture of anything.
+ * They are regenerated on every seed; nothing refers to one by value.
+ */
+
+/**
+ * The fixtures' creator tokens, FIXED and keyed by slug, so a manage link for a
+ * fixture poll can be constructed while clicking around Phase A — the token
+ * never reaches this browser's `localStorage` otherwise, since this browser did
+ * not create them.
+ *
+ * Named rather than written inline beside each fixture, and exported, because
+ * the test that proves `getPollView` withholds the token has to assert on the
+ * real value. A literal copied into that test is a literal that silently stops
+ * matching the moment a token here changes, which leaves the assertion passing
+ * and guarding nothing.
+ */
+export const FIXTURE_CREATOR_TOKENS = {
+  q7Hk2mPa: "11111111-1111-4111-8111-111111111111",
+  Lm3vR8tc: "22222222-2222-4222-8222-222222222222",
+  Zp5wN2qe: "33333333-3333-4333-8333-333333333333",
+  Hx8dK4sb: "44444444-4444-4444-8444-444444444444",
+} as const;
+
 type FixtureSpec = {
   poll: Omit<StoredPoll, "id"> & { id: string };
   /** Label, then how many people chose it. */
@@ -67,7 +93,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
   {
     // Open, one answer each, results hidden until you vote. Has a scheduled close.
     poll: {
-      id: "p1",
+      id: crypto.randomUUID(),
       slug: "q7Hk2mPa",
       question: "Where should we eat on Friday?",
       isOpen: true,
@@ -76,7 +102,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
       closesAt: iso("2026-12-31T12:00:00Z"),
       closedAt: null,
       createdAt: iso("2026-11-12T08:30:00Z"),
-      creatorToken: "fixture-creator-1",
+      creatorToken: FIXTURE_CREATOR_TOKENS.q7Hk2mPa,
     },
     options: [
       ["Noodle bar", 15],
@@ -89,7 +115,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
   {
     // Closed by hand, so `closedAt` is set and `closesAt` never was. Results stay up.
     poll: {
-      id: "p2",
+      id: crypto.randomUUID(),
       slug: "Lm3vR8tc",
       question: "Move the Monday stand-up to 9:30?",
       isOpen: false,
@@ -98,7 +124,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
       closesAt: null,
       closedAt: iso("2026-11-10T17:00:00Z"),
       createdAt: iso("2026-11-09T10:05:00Z"),
-      creatorToken: "fixture-creator-2",
+      creatorToken: FIXTURE_CREATOR_TOKENS.Lm3vR8tc,
     },
     options: [
       ["Yes, 9:30", 21],
@@ -110,7 +136,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
     // Pick any, results shown before voting. 61 selections from 34 people, so
     // the bars legitimately sum to about 179%.
     poll: {
-      id: "p3",
+      id: crypto.randomUUID(),
       slug: "Zp5wN2qe",
       question: "Which offsite activities are you up for?",
       isOpen: true,
@@ -119,7 +145,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
       closesAt: null,
       closedAt: null,
       createdAt: iso("2026-11-11T14:20:00Z"),
-      creatorToken: "fixture-creator-3",
+      creatorToken: FIXTURE_CREATOR_TOKENS.Zp5wN2qe,
     },
     options: [
       ["Escape room", 14],
@@ -134,7 +160,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
     // Nobody has voted. The empty state, and the zero-denominator case the
     // percentage maths must not divide by.
     poll: {
-      id: "p4",
+      id: crypto.randomUUID(),
       slug: "Hx8dK4sb",
       question: "What should we call the new meeting room?",
       isOpen: true,
@@ -143,7 +169,7 @@ const fixtureSpecs = (): FixtureSpec[] => [
       closesAt: null,
       closedAt: null,
       createdAt: iso("2026-11-12T09:38:00Z"),
-      creatorToken: "fixture-creator-4",
+      creatorToken: FIXTURE_CREATOR_TOKENS.Hx8dK4sb,
     },
     options: [
       ["The Orchard", 0],
@@ -156,7 +182,6 @@ const fixtureSpecs = (): FixtureSpec[] => [
 
 const seed = (): Store => {
   const store: Store = { polls: new Map(), options: new Map(), votes: [] };
-  let optionSeq = 0;
 
   for (const spec of fixtureSpecs()) {
     store.polls.set(spec.poll.id, { ...spec.poll });
@@ -169,7 +194,7 @@ const seed = (): Store => {
      */
     let cursor = 0;
     for (const [position, [label, votes]] of spec.options.entries()) {
-      const id = `o${++optionSeq}`;
+      const id = crypto.randomUUID();
       store.options.set(id, {
         id,
         pollId: spec.poll.id,

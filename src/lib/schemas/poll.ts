@@ -109,6 +109,43 @@ export type ServiceError =
 export type Result<T> =
   { ok: true; data: T } | { ok: false; error: ServiceError };
 
+/*
+ * The arguments every Server Action is handed, as schemas.
+ *
+ * An action's arguments arrive over the wire with their TypeScript types
+ * ERASED, and a same-origin caller composes the payload freely — Next's
+ * Origin/Host check stops cross-site forgery, not `isOpen: "yes"` or
+ * `pollId: {}`. Unchecked, those reach Postgres at B3 and raise `22P02`, which
+ * makes the action *throw* where every screen is built to read a returned
+ * `ActionResult`. The whole reason this layer returns errors instead of
+ * throwing them would be lost for exactly the inputs nobody checked.
+ *
+ * Checked here, at the boundary, and not in the service — whose contract is
+ * plain arguments in, and which B7's load tests call directly.
+ */
+export const pollIdSchema = z.uuid();
+export const slugSchema = z
+  .string()
+  .regex(/^[0-9A-Za-z]{8}$/, "Not a poll id.");
+
+export const castVoteArgsSchema = z.object({
+  pollId: pollIdSchema,
+  optionId: pollIdSchema,
+});
+
+export const setPollOpenArgsSchema = z.object({
+  slug: slugSchema,
+  creatorToken: z.uuid(),
+  isOpen: z.boolean(),
+});
+
+export const deletePollArgsSchema = z.object({
+  slug: slugSchema,
+  creatorToken: z.uuid(),
+});
+
+export const getTallyArgsSchema = z.object({ pollId: pollIdSchema });
+
 /** A poll as anything but the creator may see it: no `creator_token`. */
 export type Poll = {
   id: string;
