@@ -13,12 +13,12 @@ export default function Home() {
           className="flex w-7 flex-col gap-[3px]"
           title="The result bars, which are also the mark"
         >
-          <span className="bg-accent h-[3px] w-full rounded-pill" />
-          <span className="bg-accent h-[3px] w-2/3 rounded-pill" />
-          <span className="bg-accent h-[3px] w-1/3 rounded-pill" />
+          <span className="h-[3px] w-full rounded-pill bg-accent" />
+          <span className="h-[3px] w-2/3 rounded-pill bg-accent" />
+          <span className="h-[3px] w-1/3 rounded-pill bg-accent" />
         </span>
         <h1
-          className="font-display text-ink text-3xl"
+          className="font-display text-3xl text-ink"
           style={{
             fontWeight: "var(--display-weight)",
             letterSpacing: "var(--tracking-display)",
@@ -28,11 +28,9 @@ export default function Home() {
         </h1>
       </div>
 
-      <p className="text-ink-2 text-lg">
-        Ask the room. Watch it answer.
-      </p>
+      <p className="text-lg text-ink-2">Ask the room. Watch it answer.</p>
 
-      <p className="text-muted text-sm">
+      <p className="text-sm text-muted-ink">
         Scaffold only — step A1. The create form lands at A5, the vote page at
         A6, and the landing content at A8.
       </p>

@@ -18,6 +18,13 @@
  * the scaffold.
  *
  * The palette is dark: `paper` is a deep green and `ink` is near-white.
+ *
+ * ONE RENAME from the prototype, and it is deliberate. `tokens.css` calls its
+ * muted *text* colour `--color-muted`, which is the same name shadcn uses for a
+ * muted *surface* — so `bg-muted` on a shadcn component would have picked up a
+ * light ink colour and rendered a pale block on a dark page. The prototype's is
+ * `--color-muted-ink` here (`text-muted-ink`), and `--color-muted` belongs to
+ * shadcn's surface. Nothing else was renamed.
  */
 @theme inline {
   --color-paper: var(--paper);
@@ -25,13 +32,13 @@
   --color-paper-3: var(--paper-3);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
-  --color-muted: var(--muted-ink);
+  --color-muted-ink: var(--muted-ink);
   --color-rule: var(--rule);
   --color-accent: var(--accent);
   --color-accent-2: var(--accent-2);
   --color-accent-ink: var(--accent-ink);
   --color-focus: var(--focus);
-  --color-card: var(--card-bg);
+  --color-card: var(--card);
   --color-card-ink: var(--card-ink);
   --color-error: var(--error);
   --color-success: var(--success);
@@ -44,6 +51,31 @@
   --radius-pill: 999px;
 
   --shadow-card: 0 14px 32px -16px oklch(22% 0.05 160 / 0.5);
+
+  /*
+   * shadcn's colour namespace, which nothing else registers — `shadcn/tailwind.css`
+   * supplies keyframes and variants only. Without these the utilities shadcn's
+   * components emit do not exist, and `@apply border-border` below fails the build.
+   * Each one points at the `:root` alias, which points at a prototype token, so
+   * there is still one palette.
+   */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 }
 
 :root {
