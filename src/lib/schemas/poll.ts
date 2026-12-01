@@ -95,6 +95,20 @@ export type CreatePollResult = {
   creatorToken: string;
 };
 
+/**
+ * Why a service call refused. Returned rather than thrown, because these cross
+ * the Server Action boundary and have to serialize — and because each one is a
+ * state the UI has to render, not an exception to swallow.
+ *
+ * `rate-limited` is deliberately absent until B2 adds the limiter that produces
+ * it. There is no value in a case nothing can return.
+ */
+export type ServiceError =
+  "unknown-poll" | "unknown-option" | "poll-closed" | "forbidden";
+
+export type Result<T> =
+  { ok: true; data: T } | { ok: false; error: ServiceError };
+
 /** A poll as anything but the creator may see it: no `creator_token`. */
 export type Poll = {
   id: string;
@@ -103,7 +117,14 @@ export type Poll = {
   isOpen: boolean;
   allowMultiple: boolean;
   showResultsBeforeVote: boolean;
+  /** The time it is scheduled to close itself, if the creator set one. */
   closesAt: Date | null;
+  /**
+   * When it actually closed. Set when the creator closes it, nulled on reopen —
+   * the design never shows a previous closing time on an open poll, so keeping
+   * one would store a value nothing reads.
+   */
+  closedAt: Date | null;
   createdAt: Date;
 };
 
@@ -112,6 +133,25 @@ export type Option = {
   label: string;
   position: number;
   voteCount: number;
+};
+
+/**
+ * The numbers that move. What a vote returns and what a reconnect refetches.
+ *
+ * `lastVoteAt` and `resultsVisible` are here because the reconnect refetch is
+ * the *only* thing that refreshes them. §5: the channel carries `options` rows
+ * and nothing else, so anything derived from another table sits at its
+ * page-load value — and a refetch that returned counts without these would
+ * leave the two fields stale through the one moment designed to catch them up.
+ * `resultsVisible` is the server's to decide, not a component's, for the same
+ * reason it is on `PollView`.
+ */
+export type Tally = {
+  options: Option[];
+  respondentCount: number;
+  mySelection: string[];
+  lastVoteAt: Date | null;
+  resultsVisible: boolean;
 };
 
 /**
