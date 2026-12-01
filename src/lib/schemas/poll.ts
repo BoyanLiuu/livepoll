@@ -1,0 +1,139 @@
+/*
+ * The one schema, and the shapes the app passes around.
+ *
+ * `createPollSchema` validates the create form in the browser AND the
+ * `createPoll` Server Action on the server. Two callers, one definition: a
+ * browser path with its own copy of the rules drifts from the server's, and the
+ * server's is the one that matters. A Server Action has no URL anyone wrote but
+ * is still reachable, so the client-side check is UX and never enforcement.
+ *
+ * The read shapes live here too rather than in a file of their own, because the
+ * recorded project layout has no types module and this is the one file both
+ * directions already share. Split it when it stops being one screenful.
+ */
+
+import { z } from "zod";
+
+/** From the approved prototype's `LIMITS`, which the renders were built against. */
+export const QUESTION_MAX = 200;
+export const OPTION_LABEL_MAX = 80;
+export const OPTIONS_MIN = 2;
+export const OPTIONS_MAX = 10;
+
+/*
+ * Options are objects rather than bare strings because React Hook Form's
+ * `useFieldArray` needs a stable key per row, and it cannot give one to a
+ * primitive. The shape is therefore decided by the form, and the action accepts
+ * the same thing rather than a second format nobody validates.
+ */
+const optionSchema = z.object({
+  label: z
+    .string()
+    .trim()
+    .min(1, "Fill this in, or remove it.")
+    .max(
+      OPTION_LABEL_MAX,
+      `Keep an answer under ${OPTION_LABEL_MAX} characters.`,
+    ),
+});
+
+/*
+ * An untouched `datetime-local` input submits "", and `z.coerce.date()` turns
+ * that into an Invalid Date rather than nothing. Map the empty cases to
+ * undefined first, so "no closing time" stays a real option.
+ */
+const closesAtSchema = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.coerce.date().optional(),
+);
+
+export const createPollSchema = z.object({
+  question: z
+    .string()
+    .trim()
+    .min(1, "Ask something first.")
+    .max(QUESTION_MAX, `Keep the question under ${QUESTION_MAX} characters.`),
+
+  options: z
+    .array(optionSchema)
+    .min(OPTIONS_MIN, "A poll needs at least two answers.")
+    .max(OPTIONS_MAX, `That's ${OPTIONS_MAX}, the most a poll can have.`),
+
+  allowMultiple: z.boolean().default(false),
+
+  /*
+   * Hidden by default on purpose: showing the tally before someone votes
+   * anchors them toward whatever is already winning.
+   */
+  showResultsBeforeVote: z.boolean().default(false),
+
+  /*
+   * A past closing time would create a poll that is born closed — a state with
+   * no screen behind it. Checked against the clock at validation time, which
+   * means a time a second or two away can pass in the browser and fail on the
+   * server moments later. Left as is: a poll closing immediately is pathological,
+   * and a grace window would be a rule nobody asked for.
+   */
+  closesAt: closesAtSchema.refine(
+    (value) => value === undefined || value.getTime() > Date.now(),
+    { message: "Pick a closing time in the future." },
+  ),
+});
+
+/** What the form holds while it is being filled in: booleans may be absent. */
+export type CreatePollValues = z.input<typeof createPollSchema>;
+/** What the action receives once parsed: defaults applied, strings trimmed. */
+export type CreatePoll = z.output<typeof createPollSchema>;
+
+/**
+ * `createPoll`'s return. The token is here because `localStorage` can only be
+ * written by the browser, so this response is the one and only time
+ * `creator_token` crosses to the client — never on a read.
+ */
+export type CreatePollResult = {
+  slug: string;
+  creatorToken: string;
+};
+
+/** A poll as anything but the creator may see it: no `creator_token`. */
+export type Poll = {
+  id: string;
+  slug: string;
+  question: string;
+  isOpen: boolean;
+  allowMultiple: boolean;
+  showResultsBeforeVote: boolean;
+  closesAt: Date | null;
+  createdAt: Date;
+};
+
+export type Option = {
+  id: string;
+  label: string;
+  position: number;
+  voteCount: number;
+};
+
+/**
+ * Everything the vote page needs, resolved per request because three of these
+ * fields are private to the viewer.
+ */
+export type PollView = {
+  poll: Poll;
+  options: Option[];
+  /**
+   * People, not selections. The denominator a percentage is taken against, so
+   * a multi-answer poll's bars can legitimately sum past 100%.
+   */
+  respondentCount: number;
+  /** Option ids currently chosen by this voter. Empty when they have not voted. */
+  mySelection: string[];
+  /** Null until someone votes. Drives the "Last vote" row. */
+  lastVoteAt: Date | null;
+  /**
+   * Decided by the server, not the component: `showResultsBeforeVote`, or this
+   * voter has already voted. The component cannot work it out, because whether
+   * the tally is visible is part of what makes the response per-viewer.
+   */
+  resultsVisible: boolean;
+};
