@@ -13,6 +13,7 @@
  * out of step.
  */
 
+import { Extras } from "@/components/extras";
 import { PollForm } from "@/components/poll-form";
 import { SamplePoll } from "@/components/sample-poll";
 
@@ -41,6 +42,14 @@ const TERMS = [
 export default function Home() {
   return (
     <div className="flex min-h-dvh flex-col">
+      {/*
+        The first Tab stop. Without it a keyboard user walked the header on
+        every visit before reaching the question field.
+      */}
+      <a className="skip-link" href="#home-title">
+        Skip to content
+      </a>
+
       <header className="mx-auto flex w-full max-w-6xl items-center px-6 py-6">
         <p className="flex items-baseline gap-3">
           {/* The mark is the result bars, which is why it survives the rename. */}
@@ -62,7 +71,15 @@ export default function Home() {
       </header>
 
       <main className="mx-auto w-full max-w-6xl px-6 pb-16">
-        <div className="grid gap-10 md:grid-cols-2 md:items-start">
+        {/*
+          `data-enter` runs the one entrance, on load, from `globals.css`. The
+          hero is also sized to hold the first screen on its own, so the terms
+          heading below no longer peeks over the fold.
+        */}
+        <div
+          data-enter
+          className="grid items-start gap-10 md:min-h-[calc(100dvh-10rem)] md:grid-cols-2"
+        >
           <div className="flex flex-col gap-6">
             <div className="flex flex-col gap-3">
               {/*
@@ -94,11 +111,17 @@ export default function Home() {
           <SamplePoll />
         </div>
 
-        <section aria-labelledby="terms-title" className="mt-16">
+        {/*
+          The three capabilities a visitor cannot see from the hero: the embed,
+          the QR, and the manage view. Before the terms, which close the page.
+        */}
+        <Extras />
+
+        <section aria-labelledby="terms-title" className="mt-24 pb-8">
           <div className="grid gap-8 md:grid-cols-[18rem_1fr]">
             <h2
               id="terms-title"
-              className="font-display text-3xl text-ink"
+              className="font-display text-4xl text-ink sm:text-5xl"
               style={{
                 fontWeight: "var(--display-weight)",
                 letterSpacing: "var(--tracking-display)",
@@ -117,7 +140,7 @@ export default function Home() {
               {TERMS.map(({ term, detail }) => (
                 <div
                   key={term}
-                  className="grid gap-1 border-b border-rule py-4 last:border-b-0 sm:grid-cols-[14rem_1fr] sm:gap-6"
+                  className="grid gap-1 border-b border-rule py-6 last:border-b-0 sm:grid-cols-[14rem_1fr] sm:gap-6"
                 >
                   <dt className="font-display text-ink">{term}</dt>
                   <dd className="text-ink-2">{detail}</dd>

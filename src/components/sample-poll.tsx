@@ -41,7 +41,12 @@ export const SamplePoll = () => (
   <figure className="flex flex-col gap-3">
     <div aria-hidden className="flex flex-col gap-3">
       {/* The poll as the room sees it. */}
-      <div className="flex flex-col gap-3 rounded-card bg-paper-2/10 p-4">
+      {/*
+        Extra space at the bottom so the phone below can straddle the card
+        without landing on a row: the first attempt overlapped the right edge
+        and covered a count, which is worse than the gap it closed.
+      */}
+      <div className="flex flex-col gap-3 rounded-card bg-paper-2/10 p-4 pb-20">
         <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
           {/*
             `bg-card text-card-ink`, not `text-paper-ink`: there is no
@@ -80,14 +85,20 @@ export const SamplePoll = () => (
       </div>
 
       {/* The same poll, on the phone of the person who just voted. */}
-      <div className="ml-auto flex w-56 flex-col gap-2 rounded-card bg-card p-3 text-card-ink shadow-card">
+      {/*
+        OVERLAPPED, not stacked. Separated, the two mocks read as two unrelated
+        cards with a gap of dead green between them; the comp straddles the
+        phone across the room card's bottom edge, which is what makes "one vote
+        seen twice" read as one idea.
+      */}
+      <div className="-mt-16 mr-auto ml-6 flex w-56 flex-col gap-2 rounded-card bg-card p-3 text-card-ink shadow-card">
         <p className="text-sm font-medium">Where should we eat on Friday?</p>
-        <p className="text-xs text-muted-ink">Your vote is in.</p>
+        <p className="text-xs text-card-muted">Your vote is in.</p>
         {SAMPLE.slice(0, 2).map((option, index) => (
           <div
             key={option.label}
             className={`flex flex-col gap-1 rounded-control border px-2 py-1.5 ${
-              index === 0 ? "border-accent-2 bg-accent/10" : "border-rule"
+              index === 0 ? "border-accent-2 bg-accent/10" : "border-card-rule"
             }`}
           >
             <div className="flex items-baseline justify-between gap-2 text-xs">
@@ -97,7 +108,7 @@ export const SamplePoll = () => (
             <Bar percent={option.percent} mine={index === 0} />
           </div>
         ))}
-        <p className="text-[0.65rem] text-muted-ink">One vote per browser.</p>
+        <p className="text-[0.65rem] text-card-muted">One vote per browser.</p>
       </div>
     </div>
 
