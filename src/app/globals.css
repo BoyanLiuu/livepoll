@@ -40,6 +40,11 @@
   --color-focus: var(--focus);
   --color-card: var(--card);
   --color-card-ink: var(--card-ink);
+  --color-card-2: var(--card-2);
+  --color-card-rule: var(--card-rule);
+  --color-card-muted: var(--card-muted);
+  --color-card-hint: var(--card-hint);
+  --color-error-on-paper: var(--error-on-paper);
   --color-error: var(--error);
   --color-success: var(--success);
 
@@ -93,8 +98,29 @@
   --accent-2: oklch(74% 0.15 46);
   --accent-ink: oklch(30% 0.07 40);
   --focus: oklch(88% 0.14 85);
+  /*
+   * THE CARD FAMILY, and it is a family for a reason. The page is a deep green
+   * with near-white ink; a card is warm white with dark green ink. Secondary
+   * text, rules and placeholders therefore need their OWN values on a card —
+   * the page's `--muted-ink` is oklch(90%), which on warm white is invisible.
+   *
+   * A1 ported `card` and `card-ink` and stopped, so every component since
+   * reached for the page's tokens inside a card: the create form's "Answers"
+   * legend, its hint text, the vote page's instruction line and every detail
+   * row rendered near-white on cream. Ported now from `hallmark/app.css`,
+   * which had them all along.
+   */
   --card-bg: oklch(97% 0.012 85);
   --card-ink: oklch(24% 0.05 160);
+  --card-2: oklch(93% 0.018 85);
+  --card-rule: oklch(52% 0.04 160);
+  --card-muted: oklch(44% 0.035 160);
+  --card-hint: oklch(50% 0.032 160);
+  /*
+   * An error said on the green, where the shared red sinks into the paper.
+   * The prototype's comment, and its value.
+   */
+  --error-on-paper: oklch(86% 0.085 25);
   --error: oklch(52% 0.19 27);
   --success: oklch(50% 0.12 150);
 
@@ -187,6 +213,139 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  /*
+   * THE PRESS, ported from `hallmark/app.css`: `.btn:active` and
+   * `.navpill:active` both move down 1px, over `--dur-micro` on `--ease-out`.
+   * Both tokens were already here; only the rules that use them were missing,
+   * so every control changed colour on hover and did nothing at all on click.
+   *
+   * Buttons and pill-shaped links only, which is the prototype's own scope — a
+   * link inside a sentence does not move when you press it.
+   */
+  button,
+  a {
+    transition:
+      background-color var(--dur-micro) var(--ease-out),
+      border-color var(--dur-micro) var(--ease-out),
+      color var(--dur-micro) var(--ease-out),
+      text-decoration-color var(--dur-micro) var(--ease-out),
+      translate var(--dur-micro) var(--ease-out);
+  }
+
+  button:not(:disabled):active,
+  a[class*="rounded-pill"]:active {
+    translate: 0 1px;
+  }
+
+  /*
+   * `.link:hover` turns the underline accent rather than removing it, so the
+   * link still reads as a link while the pointer is on it.
+   */
+  a:hover {
+    text-decoration-color: var(--accent);
+  }
+
+  /*
+   * THE HERO ENTERS ONCE ON LOAD. CSS only and unconditional — no JS, no
+   * observer, nothing keyed to scrolling, so it cannot fire twice or leave
+   * content hidden if it never runs. The reduced-motion block above flattens
+   * the duration, and because the end state is the resting state, flattening it
+   * simply shows the hero.
+   */
+  @keyframes enter-rise {
+    from {
+      opacity: 0;
+      translate: 0 12px;
+    }
+  }
+
+  [data-enter] > * {
+    animation: enter-rise var(--dur-long, 420ms) var(--ease-out) both;
+  }
+
+  [data-enter] > :nth-child(2) {
+    animation-delay: 60ms;
+  }
+
+  /*
+   * THE FOCUS RING, ported from `hallmark/app.css`, which has had it all along.
+   *
+   * Most controls here carried no focus style and fell back to whatever the
+   * browser draws, and the few that set `focus-visible:outline-none` to use a
+   * ring removed the outline for every one of them. A keyboard voter could not
+   * see where they were.
+   *
+   * TWO RULES, because the app has two grounds. On the deep green the ring is
+   * `--focus`; on a cream card that bright gold sits on near-white, so the
+   * prototype switches to the card's own ink, and `.bg-card` is the class our
+   * cream surfaces actually carry.
+   */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  .bg-card :focus-visible,
+  .bg-card:focus-visible {
+    outline-color: var(--card-ink);
+  }
+
+  /*
+   * The skip link, also from the prototype. Off-screen until focused, then the
+   * first thing a keyboard user lands on — before this the first Tab stop was
+   * the question field, so the header was walked on every visit.
+   */
+  .skip-link {
+    position: absolute;
+    left: var(--space-md, 1rem);
+    top: -4rem;
+    z-index: 50;
+    padding: 0.5rem 1rem;
+    border-radius: var(--radius-control);
+    background: var(--card);
+    color: var(--card-ink);
+    font-weight: 700;
+  }
+
+  .skip-link:focus-visible {
+    top: 0.5rem;
+  }
+
+  /*
+   * CURSORS, because Tailwind v4 dropped Preflight's `cursor: pointer` on
+   * buttons — so every button in this app showed the arrow cursor and nothing
+   * clickable looked clickable.
+   *
+   * By element and state rather than by class, which is the prototype's rule in
+   * a different form: `hallmark/app.css` sets `pointer` on `.btn`, `.icon-btn`
+   * and option labels, and `not-allowed` on each of their disabled states. Both
+   * halves matter — a disabled Add-an-answer that still showed a hand would be
+   * inviting a click it refuses.
+   */
+  button:not(:disabled),
+  [role="button"]:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+
+  /*
+   * A label wrapping a checkbox or radio IS the control — clicking it votes. A
+   * label for a text input is not: there the text cursor is the honest signal,
+   * so those are deliberately left out.
+   */
+  label:has(input[type="checkbox"]:not(:disabled)),
+  label:has(input[type="radio"]:not(:disabled)) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  select:disabled,
+  textarea:disabled,
+  label:has(input:disabled) {
+    cursor: not-allowed;
   }
 
   body {

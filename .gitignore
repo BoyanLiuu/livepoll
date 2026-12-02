@@ -41,3 +41,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+
+# Design-review tooling artefacts, not part of the app
+.taste-skill/
+shots/
