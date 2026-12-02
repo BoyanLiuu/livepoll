@@ -1,3 +1,20 @@
+# pnpm 12 refuses to install when a dependency's build script is neither
+# allowed nor denied (ERR_PNPM_IGNORED_BUILDS). Locally that is a warning;
+# on Vercel it fails the build outright. So decide every one explicitly.
 allowBuilds:
+  # Two entries, and the second is NOT dead weight — it is load-bearing in a
+  # way that only a full install shows. `@prisma/engines` fetches the binaries
+  # the CLI needs for `migrate`; it appears as a transitive package under
+  # `node_modules/.pnpm` rather than at the top level and is absent from the
+  # lockfile's direct entries, so looking for it in `node_modules/@prisma/`
+  # finds nothing and it reads as a stale copy from a sibling project.
+  #
+  # Removing it on that reasoning made `pnpm install --frozen-lockfile` fail
+  # with `ERR_PNPM_IGNORED_BUILDS: @prisma/engines@7.10.1` — which on Vercel is
+  # a failed deploy. Measured, both ways, on 2 December 2026.
+  #
+  # `@prisma/client` genuinely has no install script in 7.x and is not listed.
+  prisma: true
+  "@prisma/engines": true
   sharp: false
   unrs-resolver: false

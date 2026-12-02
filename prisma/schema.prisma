@@ -1,0 +1,23 @@
+// The schema. Tables arrive at B2 — B1 is the connection and nothing else, so
+// this file declares where they will live and declares no model yet.
+//
+// `prisma db push` is never safe against this database: it is one project
+// shared by every app in this workspace, and push diffs the whole thing.
+// Migrations only.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // No `url` here. Prisma 7 rejects it as a hard validation error; the runtime
+  // URL goes to the PrismaPg adapter and the migrate URL to `prisma.config.ts`.
+  //
+  // ONE SHARED SUPABASE PROJECT, ONE SCHEMA PER APP. Livepoll owns `livepoll`
+  // and touches nothing in `cadence`, `paste`, `hacker_news_clone` or `public`
+  // — which is why a table name here can collide with another app's without
+  // either knowing. Matches `cadence` and `paste`.
+  schemas  = ["livepoll"]
+}
