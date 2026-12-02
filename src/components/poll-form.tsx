@@ -206,13 +206,13 @@ export const PollForm = () => {
           placeholder="Where should we eat on Friday?"
           aria-describedby="question-help"
           aria-invalid={errors.question !== undefined}
-          className="rounded-control border border-rule px-3 py-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+          className="min-h-11 rounded-control border border-card-rule px-3 py-2"
           {...register("question")}
         />
         <p
           id="question-help"
           aria-live="polite"
-          className={`min-h-4 text-xs ${errors.question ? "text-error" : "text-muted-ink"}`}
+          className={`min-h-4 text-xs ${errors.question ? "text-error" : "text-card-muted"}`}
         >
           {errors.question?.message ?? ""}
         </p>
@@ -233,7 +233,7 @@ export const PollForm = () => {
           onClick={() => setShowMore((open) => !open)}
           aria-expanded={showMore}
           aria-controls={moreId}
-          className="self-start text-sm text-muted-ink underline hover:text-card-ink"
+          className="inline-flex min-h-11 items-center self-start text-sm text-card-muted underline hover:text-card-ink"
         >
           {showMore ? "Fewer settings" : "More settings"}
         </button>
@@ -256,20 +256,21 @@ export const PollForm = () => {
 
           <div className="flex flex-col gap-1">
             <label htmlFor="f-closes" className="text-sm">
-              Close voting at <span className="text-muted-ink">(optional)</span>
+              Close voting at{" "}
+              <span className="text-card-muted">(optional)</span>
             </label>
             <input
               id="f-closes"
               type="datetime-local"
               aria-describedby="closes-help"
               aria-invalid={errors.closesAt !== undefined}
-              className="self-start rounded-control border border-rule px-3 py-2 focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+              className="min-h-11 self-start rounded-control border border-card-rule px-3 py-2"
               {...register("closesAt")}
             />
             <p
               id="closes-help"
               aria-live="polite"
-              className={`min-h-4 text-xs ${errors.closesAt ? "text-error" : "text-muted-ink"}`}
+              className={`min-h-4 text-xs ${errors.closesAt ? "text-error" : "text-card-muted"}`}
             >
               {errors.closesAt?.message ??
                 "Leave it empty to close it yourself."}
@@ -282,7 +283,7 @@ export const PollForm = () => {
         <button
           type="submit"
           disabled={isSubmitting}
-          className="self-start rounded-pill bg-accent px-5 py-2 font-medium text-accent-ink hover:bg-accent-2 focus-visible:ring-focus disabled:opacity-60"
+          className="min-h-11 self-start rounded-pill bg-accent px-5 py-2 font-medium text-accent-ink hover:bg-accent-2 disabled:opacity-60"
         >
           {isSubmitting ? "Making the poll…" : "Make the poll"}
         </button>
@@ -295,7 +296,7 @@ export const PollForm = () => {
           {submitError ?? ""}
         </p>
 
-        <p className="text-xs text-muted-ink">
+        <p className="text-xs text-card-muted">
           This browser keeps the key to manage it.
         </p>
       </div>

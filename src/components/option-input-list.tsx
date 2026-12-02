@@ -108,7 +108,7 @@ const Row = ({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          className="cursor-grab touch-none p-1 text-muted-ink hover:text-ink"
+          className="inline-grid size-11 cursor-grab touch-none place-items-center text-card-muted hover:text-card-ink"
           /*
            * The handle is a real button so it is tabbable, which is what makes
            * the keyboard sensor reachable at all. The label names the position,
@@ -129,7 +129,7 @@ const Row = ({
           placeholder={placeholderFor(index)}
           aria-describedby={helpId}
           aria-invalid={error !== undefined}
-          className="w-full rounded-control border border-rule bg-card px-3 py-2 text-card-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+          className="min-h-11 w-full rounded-control border border-card-rule bg-card px-3 py-2 text-card-ink"
           {...registerLabel(index)}
         />
 
@@ -138,7 +138,7 @@ const Row = ({
           onClick={() => onRemove(index)}
           disabled={!removable}
           aria-label={`Remove answer ${index + 1}`}
-          className="p-1 text-muted-ink hover:text-ink disabled:opacity-40"
+          className="inline-grid size-11 place-items-center text-card-muted hover:text-card-ink disabled:opacity-40"
         >
           <X aria-hidden className="size-4" />
         </button>
@@ -152,7 +152,7 @@ const Row = ({
       <p
         id={helpId}
         aria-live="polite"
-        className={`min-h-4 pl-8 text-xs ${error ? "text-error" : "text-muted-ink"}`}
+        className={`min-h-4 pl-8 text-xs ${error ? "text-error" : "text-card-muted"}`}
       >
         {error ?? ""}
       </p>
@@ -193,7 +193,7 @@ export const OptionInputList = ({
 
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="mb-2 text-sm text-ink">Answers</legend>
+      <legend className="mb-2 text-sm text-card-ink">Answers</legend>
 
       <DndContext
         sensors={sensors}
@@ -223,13 +223,13 @@ export const OptionInputList = ({
           type="button"
           onClick={onAdd}
           disabled={full}
-          className="inline-flex items-center gap-1 rounded-pill border border-rule px-3 py-1 text-sm text-ink hover:bg-paper-2 disabled:opacity-40"
+          className="inline-flex min-h-11 items-center gap-1 rounded-pill border border-card-rule px-3 py-1 text-sm text-card-ink hover:bg-card-2 disabled:opacity-40"
         >
           <Plus aria-hidden className="size-3.5" />
           Add an answer
         </button>
 
-        <p className="text-xs text-muted-ink">
+        <p className="text-xs text-card-muted">
           {full
             ? `That’s ${OPTIONS_MAX}, the most a poll can have.`
             : `${OPTIONS_MIN} to ${OPTIONS_MAX} answers.`}

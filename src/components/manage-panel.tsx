@@ -362,7 +362,7 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
       </div>
 
       {actionError !== null && (
-        <p role="alert" className="text-sm text-error">
+        <p role="alert" className="text-sm text-error-on-paper">
           {actionError}
         </p>
       )}
@@ -371,7 +371,7 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
         <section className="flex flex-col gap-4 rounded-card bg-card p-5 text-card-ink shadow-card">
           <div className="flex items-baseline justify-between gap-3">
             <h2 className="font-display text-lg">Results</h2>
-            <p className="text-sm text-muted-ink">
+            <p className="text-sm text-card-muted">
               {view.respondentCount}{" "}
               {view.respondentCount === 1 ? "person" : "people"} answered
             </p>
@@ -382,7 +382,7 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
           </p>
 
           {view.respondentCount === 0 ? (
-            <p className="text-sm text-muted-ink">
+            <p className="text-sm text-card-muted">
               No votes yet. Share the link to get the room going.
             </p>
           ) : (
@@ -398,7 +398,7 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
           )}
 
           {view.lastVoteAt !== null && (
-            <p className="text-xs text-muted-ink">
+            <p className="text-xs text-card-muted">
               Last vote {utcTimeText(view.lastVoteAt)}
             </p>
           )}
@@ -534,7 +534,7 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
           <button
             type="button"
             onClick={() => setConfirmingDelete(true)}
-            className="rounded-pill border border-error px-5 py-2 text-error hover:bg-error/10"
+            className="rounded-pill border border-error-on-paper px-5 py-2 text-error-on-paper hover:bg-error-on-paper/10"
           >
             Delete poll
           </button>

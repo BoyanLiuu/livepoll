@@ -233,7 +233,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         {poll.question}
       </h1>
 
-      <p className="text-sm text-muted-ink">
+      <p className="text-sm text-card-muted">
         {howLine({
           isOpen: poll.isOpen,
           allowMultiple: poll.allowMultiple,
@@ -281,7 +281,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
                 role={poll.allowMultiple ? undefined : "none"}
               >
                 <label
-                  className={`flex cursor-pointer flex-col gap-1 rounded-control border border-rule px-3 py-2 hover:bg-paper-3/10 ${
+                  className={`flex cursor-pointer flex-col gap-1 rounded-control border border-card-rule px-3 py-2 hover:bg-card-2 ${
                     mine ? "border-accent-2 bg-accent/10" : ""
                   } ${pending.has(option.id) ? "opacity-60" : ""}`}
                 >
@@ -328,7 +328,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
          * row of claims about an empty poll; §10 says no respondents means no
          * percentages.
          */
-        <p className="text-sm text-muted-ink">
+        <p className="text-sm text-card-muted">
           Voting closed before anyone answered.
         </p>
       )}
@@ -370,7 +370,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
       {(!poll.isOpen ||
         tally.respondentCount > 0 ||
         tally.lastVoteAt !== null) && (
-        <dl className="flex flex-col gap-1 border-t border-rule pt-4 text-xs text-muted-ink">
+        <dl className="flex flex-col gap-1 border-t border-card-rule pt-4 text-xs text-card-muted">
           <div className="flex justify-between gap-3">
             <dt>Voting</dt>
             <dd>{closeLine(poll)}</dd>
@@ -398,7 +398,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         answer. "No votes yet" there calls them a liar.
       */}
       {poll.isOpen && tally.respondentCount === 0 && !voted && (
-        <p className="text-sm text-muted-ink">
+        <p className="text-sm text-card-muted">
           No votes yet. Yours can be the first.
         </p>
       )}

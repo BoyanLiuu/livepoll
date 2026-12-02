@@ -66,7 +66,7 @@ export const ShareText = ({
   voteCount: number;
   share: Share;
 }) => (
-  <span className="shrink-0 text-xs text-muted-ink">
+  <span className="shrink-0 text-xs text-card-muted">
     {voteText(voteCount)} · {shareText(share)}
   </span>
 );
