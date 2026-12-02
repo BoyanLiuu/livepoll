@@ -25,13 +25,23 @@
  * of results underneath printed every answer and every count twice.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { castVote } from "@/lib/actions/poll";
 import { ResultBars, ShareBar, ShareText } from "@/components/result-bars";
 import type { PollView, Tally } from "@/lib/schemas/poll";
+import { closeLine } from "@/lib/format";
+import { applyTap } from "@/lib/optimistic";
+import { createSequencer } from "@/lib/sequence";
 import { shareOf, utcTimeText } from "@/lib/tally";
 
 const GENERIC_FAILURE = "That vote didn’t send. Try again.";
+
+/*
+ * The sequencing key for a poll that takes one answer. Any value that is not an
+ * option id does: what matters is that every tap on such a poll shares ONE
+ * counter, because every tap writes the same single selection.
+ */
+const SINGLE_SELECTION = "the-one-selection";
 
 /** The design's copy, which says what to do and what happens next. */
 const howLine = ({
@@ -65,17 +75,97 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
    * is the only thing that moves it until the subscription arrives at B4.
    */
   const [tally, setTally] = useState<Tally>(initial.tally);
-  const [pending, setPending] = useState<string | null>(null);
+  /*
+   * One sequencer per mounted card, in a ref so a re-render does not hand out
+   * fresh counters and make every in-flight response look like the newest.
+   */
+  const sequencer = useRef(createSequencer());
+  /*
+   * A SET, not one id. Taps are no longer serialised, so several can be in
+   * flight at once — and with a single id the first reply cleared the pending
+   * state for all of them, dropping `aria-busy` and announcing "Vote recorded."
+   * while another vote was still sending.
+   */
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [failure, setFailure] = useState<string | null>(null);
 
   const { poll } = initial;
   const voted = tally.mySelection.length > 0;
-  const busy = pending !== null;
+  const busy = pending.size > 0;
+
+  const endPending = (optionId: string) =>
+    setPending((current) => {
+      const next = new Set(current);
+      next.delete(optionId);
+      return next;
+    });
 
   const tap = async (optionId: string) => {
-    if (!poll.isOpen || busy) return;
+    /*
+     * NO `busy` GATE. A6 refused a second tap while one was in flight, which
+     * made sense when the selection only moved on the server's reply. It is
+     * wrong now: the selection has already moved, so there is nothing to wait
+     * for — and refusing the second tap makes rapid toggling impossible, which
+     * is the exact case the sequence numbers below exist to survive.
+     */
+    if (!poll.isOpen) return;
     setFailure(null);
-    setPending(optionId);
+    setPending((current) => new Set(current).add(optionId));
+
+    /*
+     * THE KEY IS THE POLL WHEN ONLY ONE ANSWER IS ALLOWED, and the option only
+     * when several are.
+     *
+     * Per-option numbering assumed taps on different answers cannot race
+     * because they touch different rows. That holds for a pick-any poll, where
+     * each answer is its own independent toggle. It is false for one-answer-
+     * each, where a tap on B *moves* the vote off A: both taps write the same
+     * single selection, so A's late reply was still "current" for key A and
+     * overwrote the whole tally — flipping the UI back to the answer the voter
+     * had just moved away from, which is the exact failure the sequencing is
+     * here to prevent.
+     */
+    const key = poll.allowMultiple ? optionId : SINGLE_SELECTION;
+    const issued = sequencer.current.issue(key);
+    /*
+     * Captured before the optimistic write, so a rollback restores what was on
+     * screen rather than re-deriving it from state that has since moved on.
+     */
+    const before = tally;
+
+    /*
+     * ROLLS BACK ONLY THIS TAP, not the whole tally.
+     *
+     * Restoring the `before` snapshot wholesale discarded anything that landed
+     * after it — on a pick-any poll a failure on one answer erased a later,
+     * server-confirmed vote on another. For those, re-applying the tap is its
+     * own inverse: it is a toggle, so it undoes this answer and leaves every
+     * other alone.
+     *
+     * One-answer-each has no inverse to apply, because the tap replaced a
+     * selection rather than toggling one — so there the snapshot is the only
+     * answer available, and it is the right one: every older request is
+     * superseded under the shared key above, so nothing else can have moved
+     * state since.
+     */
+    const rollBack = () =>
+      setTally((current) =>
+        poll.allowMultiple
+          ? applyTap(current, { optionId, allowMultiple: true })
+          : before,
+      );
+
+    /*
+     * THE SELECTION LANDS NOW. The recorded risk this answers is that a laggy
+     * app loses the project's whole argument, so the voter's own action is
+     * instant regardless of the round trip. The counts move with it only once
+     * the tally is already visible — `applyTap` has no numbers to touch
+     * otherwise, which is the compiler enforcing "do not reveal what they have
+     * not earned".
+     */
+    setTally((current) =>
+      applyTap(current, { optionId, allowMultiple: poll.allowMultiple }),
+    );
 
     /*
      * CAUGHT, NOT LEFT TO REJECT. The action returns a value for everything it
@@ -87,13 +177,26 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
     try {
       result = await castVote({ pollId: poll.id, optionId });
     } catch {
-      setPending(null);
-      setFailure(GENERIC_FAILURE);
+      endPending(optionId);
+      if (sequencer.current.isCurrent(key, issued)) {
+        rollBack();
+        setFailure(GENERIC_FAILURE);
+      }
       return;
     }
 
-    setPending(null);
+    endPending(optionId);
+
+    /*
+     * A superseded response is dropped entirely — neither applied nor rolled
+     * back. The voter has tapped again since, so the screen already reflects a
+     * later intent than this reply knows about. Sequence numbers discard stale
+     * RESPONSES; being safe against duplicate REQUESTS is the service's job.
+     */
+    if (!sequencer.current.isCurrent(key, issued)) return;
+
     if (!result.ok) {
+      rollBack();
       setFailure(
         result.error === "poll-closed"
           ? "Voting has closed, so that vote wasn’t counted."
@@ -154,9 +257,11 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
            * While a vote is in flight. Not `disabled` on the inputs: disabling
            * the control a person just activated moves focus to the body, and
            * nothing puts it back — inside a radiogroup that costs a keyboard
-           * voter their place in the group entirely. `tap` already refuses a
-           * second vote while one is pending, and `checked` is controlled, so a
-           * click during the wait changes nothing.
+           * voter their place in the group entirely. A second tap during the
+           * wait is now ALLOWED and meaningful — the selection has already
+           * moved, so rapid toggling is the case the sequence numbers survive
+           * rather than something to prevent. `aria-busy` reports the request;
+           * it does not gate it.
            */
           aria-busy={busy}
         >
@@ -178,7 +283,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
                 <label
                   className={`flex cursor-pointer flex-col gap-1 rounded-control border border-rule px-3 py-2 hover:bg-paper-3/10 ${
                     mine ? "border-accent-2 bg-accent/10" : ""
-                  } ${pending === option.id ? "opacity-60" : ""}`}
+                  } ${pending.has(option.id) ? "opacity-60" : ""}`}
                 >
                   <div className="flex items-center gap-3">
                     <input
@@ -257,8 +362,19 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         The detail rows. The comp's side panel carries more of these — Voting,
         Copy the link — and arrives with the landing content at A8.
       */}
-      {(tally.respondentCount > 0 || tally.lastVoteAt !== null) && (
+      {/*
+        Shown for a closed poll even with nothing in it: "Voting / Closed …" is
+        the one line that says what happened to it, and gating the block on
+        there being votes hid exactly that case.
+      */}
+      {(!poll.isOpen ||
+        tally.respondentCount > 0 ||
+        tally.lastVoteAt !== null) && (
         <dl className="flex flex-col gap-1 border-t border-rule pt-4 text-xs text-muted-ink">
+          <div className="flex justify-between gap-3">
+            <dt>Voting</dt>
+            <dd>{closeLine(poll)}</dd>
+          </div>
           <div className="flex justify-between gap-3">
             <dt>Answered</dt>
             <dd>
@@ -275,7 +391,13 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         </dl>
       )}
 
-      {poll.isOpen && tally.respondentCount === 0 && (
+      {/*
+        `!voted` as well: on a results-hidden poll the optimistic tap moves the
+        selection and deliberately leaves every number alone, so
+        `respondentCount` is still 0 while the voter is looking at their own
+        answer. "No votes yet" there calls them a liar.
+      */}
+      {poll.isOpen && tally.respondentCount === 0 && !voted && (
         <p className="text-sm text-muted-ink">
           No votes yet. Yours can be the first.
         </p>

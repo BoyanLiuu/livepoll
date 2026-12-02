@@ -120,6 +120,15 @@ describe("when the action does not return", () => {
     expect(
       screen.getByRole("radio", { name: /Noodle bar/ }),
     ).not.toHaveProperty("disabled", true);
+    /*
+     * ROLLED BACK. The selection was shown before the server was asked, so a
+     * failure has to take it away again — otherwise the screen keeps claiming a
+     * vote that was never recorded.
+     */
+    expect(screen.getByRole("radio", { name: /Noodle bar/ })).toHaveProperty(
+      "checked",
+      false,
+    );
   });
 
   it("names a closed poll rather than blaming the network", async () => {
@@ -320,5 +329,61 @@ describe("a closed poll that nobody voted on", () => {
     // §10: no respondents means no percentages, not percentages of nothing.
     expect(screen.queryByText(/0%/)).toBeNull();
     expect(screen.queryByText(/0 votes/)).toBeNull();
+  });
+});
+
+describe("what a closed poll says about itself", () => {
+  it("states that it closed even when nobody answered", () => {
+    render(
+      <VoteCard
+        initial={view({
+          poll: {
+            isOpen: false,
+            closedAt: new Date("2026-11-10T17:00:00Z"),
+          },
+          tally: { resultsVisible: true, respondentCount: 0 },
+        })}
+      />,
+    );
+
+    /*
+     * The detail block was gated on there being votes, so the one line that
+     * says what happened to the poll was missing from exactly the case that
+     * needs it most: a poll that closed with nothing in it.
+     */
+    expect(screen.getByText("Voting")).toBeDefined();
+    expect(screen.getByText("Closed 10 Nov 2026, 17:00 UTC")).toBeDefined();
+  });
+});
+
+describe("the no-votes line", () => {
+  it("does not call a voter a liar about their own tap", () => {
+    /*
+     * A results-hidden poll leaves every number alone on an optimistic tap, on
+     * purpose — so `respondentCount` is still 0 while the voter is looking at
+     * their own selected answer.
+     */
+    render(
+      <VoteCard
+        initial={view({
+          tally: {
+            resultsVisible: false,
+            respondentCount: 0,
+            mySelection: ["o-1"],
+            options: [
+              { id: "o-1", label: "Noodle bar", position: 1 },
+              { id: "o-2", label: "Taco truck", position: 2 },
+            ],
+          },
+        })}
+      />,
+    );
+
+    expect(screen.queryByText(/No votes yet/)).toBeNull();
+  });
+
+  it("still shows it to someone who has not voted", () => {
+    render(<VoteCard initial={view({ tally: { respondentCount: 0 } })} />);
+    expect(screen.getByText(/No votes yet/)).toBeDefined();
   });
 });

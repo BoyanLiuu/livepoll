@@ -9,6 +9,7 @@
  * fact.
  */
 
+import { motion, useReducedMotion } from "motion/react";
 import type { Option } from "@/lib/schemas/poll";
 import { shareOf, shareText, voteText, type Share } from "@/lib/tally";
 
@@ -20,23 +21,48 @@ import { shareOf, shareText, voteText, type Share } from "@/lib/tally";
  * Presentational: the numbers beside it are the accessible version, so a screen
  * reader is not made to read a second copy as a meter.
  */
-export const ShareBar = ({ share, mine }: { share: Share; mine: boolean }) => (
-  <div
-    aria-hidden
-    className="h-2 w-full overflow-hidden rounded-pill bg-paper-3"
-  >
+export const ShareBar = ({ share, mine }: { share: Share; mine: boolean }) => {
+  const reduced = useReducedMotion();
+
+  return (
     <div
-      className={`h-full rounded-pill ${mine ? "bg-accent-2" : "bg-accent"}`}
-      /*
-       * Capped at 100% of the track. The share itself can exceed 100 only if
-       * more votes than respondents land on ONE option, which the unique
-       * constraint prevents — the cap is here so a data fault draws a full bar
-       * rather than overflowing the container.
-       */
-      style={{ width: `${Math.min(share.exact, 100)}%` }}
-    />
-  </div>
-);
+      aria-hidden
+      className="h-2 w-full overflow-hidden rounded-pill bg-paper-3"
+    >
+      <motion.div
+        className={`h-full rounded-pill ${mine ? "bg-accent-2" : "bg-accent"}`}
+        /*
+         * Capped at 100% of the track. The share itself can exceed 100 only if
+         * more votes than respondents land on ONE option, which the unique
+         * constraint prevents — the cap is here so a data fault draws a full bar
+         * rather than overflowing the container.
+         */
+        /*
+         * ANIMATED, because watching a number move is the product rather than
+         * decoration — which is also why no chart library is here: they animate
+         * on mount and fight you on everything after it.
+         *
+         * `initial={false}` so a bar does not grow from zero on every mount; the
+         * first paint is the current value and only a CHANGE animates.
+         */
+        animate={{ width: `${Math.min(share.exact, 100)}%` }}
+        initial={false}
+        transition={
+          reduced
+            ? /*
+               * `prefers-reduced-motion` gets a defined path, not a courtesy: the
+               * bar jumps to its value. A zero duration rather than a skipped
+               * animation, so there is one code path and the final width cannot
+               * differ between the two.
+               */
+              { duration: 0 }
+            : /* The prototype's "short" duration and its ease-out curve. */
+              { duration: 0.22, ease: [0.16, 1, 0.3, 1] }
+        }
+      />
+    </div>
+  );
+};
 
 /** "14 votes · 23%", the fact beside the impression. */
 export const ShareText = ({

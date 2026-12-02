@@ -59,6 +59,17 @@ const withCounts = (tally: Tally) => {
   return tally;
 };
 
+/** The stored row, for the tests that need a fixture the seed does not have. */
+const bySlugInStore = (slug: string) => {
+  for (const poll of store.polls.values()) if (poll.slug === slug) return poll;
+  throw new Error(`fixture ${slug} missing`);
+};
+
+const optionsInStore = (pollId: string) =>
+  [...store.options.values()]
+    .filter((option) => option.pollId === pollId)
+    .sort((a, b) => a.position - b.position);
+
 beforeEach(() => {
   resetStore();
 });
@@ -535,5 +546,41 @@ describe("setPollOpen and deletePoll", () => {
       ok: false,
       error: "unknown-poll",
     });
+  });
+});
+
+describe("taking back your only vote", () => {
+  it("closes the tally again on a poll that hides it", async () => {
+    /*
+     * Needs a poll that is BOTH multi-answer (so a deselect is possible) and
+     * results-hidden, which no fixture is — deselecting is the only way to go
+     * from having voted back to not having voted, and "having voted" is what
+     * earns sight of the numbers. Documented in the plan's capability list, so
+     * it is pinned here rather than left as a consequence nobody checked.
+     */
+    const poll = bySlugInStore(MULTI_SHOWN);
+    poll.showResultsBeforeVote = false;
+    const option = optionsInStore(poll.id)[0];
+
+    const on = await castVote({
+      pollId: poll.id,
+      optionId: option.id,
+      voterToken: voter,
+      ipHash,
+    });
+    expect(on.ok && on.data.resultsVisible).toBe(true);
+
+    const off = await castVote({
+      pollId: poll.id,
+      optionId: option.id,
+      voterToken: voter,
+      ipHash,
+    });
+    expect(off.ok && off.data.resultsVisible).toBe(false);
+    expect(off.ok && off.data.options[0]).not.toHaveProperty("voteCount");
+
+    // And a refetch agrees, rather than the gate depending on which call it was.
+    const again = await getTally(poll.id, voter);
+    expect(again.ok && again.data.resultsVisible).toBe(false);
   });
 });
