@@ -25,8 +25,10 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useReducedMotion } from "motion/react";
 import { GripVertical, Plus, X } from "lucide-react";
 import type { FieldErrors, UseFormRegisterReturn } from "react-hook-form";
+import { dragTransition } from "@/lib/motion";
 import { OPTIONS_MAX, OPTIONS_MIN, OPTION_LABEL_MAX } from "@/lib/schemas/poll";
 
 /* Only the id is needed: the input's value comes from the form, via `registerLabel`. */
@@ -78,6 +80,7 @@ const Row = ({
     transition,
     isDragging,
   } = useSortable({ id: row.id });
+  const reduced = useReducedMotion();
 
   const inputId = `f-answer-${index + 1}`;
   const helpId = `${inputId}-help`;
@@ -87,7 +90,15 @@ const Row = ({
   return (
     <li
       ref={setNodeRef}
-      style={{ transform: CSS.Transform.toString(transform), transition }}
+      /*
+       * The drag transition is refused under reduced motion. `dnd-kit` applies
+       * it as an inline style, so a stylesheet rule cannot override it without
+       * `!important` — the refusal has to happen here.
+       */
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition: dragTransition(reduced === true, transition),
+      }}
       className={`flex flex-col gap-1 ${isDragging ? "opacity-60" : ""}`}
     >
       <label className="sr-only" htmlFor={inputId}>

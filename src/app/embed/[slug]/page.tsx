@@ -16,10 +16,35 @@
  * page padding.
  */
 
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { VoteCard } from "@/components/vote-card";
 import { getPollView } from "@/lib/services/poll";
 import { readVoterToken } from "@/lib/voter";
+
+/*
+ * A title for the document, and `noindex`.
+ *
+ * The title matters less here than on the poll page — a frame's accessible name
+ * comes from the host's `title` attribute, which the embed snippet sets — but
+ * the document is still reachable directly, and "Livepoll" told a visitor who
+ * landed on it nothing.
+ *
+ * `noindex` is BEYOND THE PLAN, deliberately: this route renders the same poll
+ * as `/p/[slug]` with no navigation and no way back, so letting a crawler index
+ * it means search results that lead to a dead-ended copy of a page that exists
+ * properly elsewhere. The embed is for framing, not for finding.
+ */
+export const generateMetadata = async ({
+  params,
+}: PageProps<"/embed/[slug]">): Promise<Metadata> => {
+  const { slug } = await params;
+  const view = await getPollView(slug, "");
+  return {
+    title: view === null ? "Poll not found" : view.poll.question,
+    robots: { index: false, follow: false },
+  };
+};
 
 export default async function EmbedPage({
   params,

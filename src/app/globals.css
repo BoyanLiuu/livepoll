@@ -203,3 +203,34 @@
    * headings, controls or bars to style yet.
    */
 }
+
+/*
+ * THE REDUCED-MOTION BACKSTOP.
+ *
+ * `prefers-reduced-motion: reduce` is a first-class path in this app, not a
+ * courtesy — animating between tallies is the product, so the reduced path is
+ * defined rather than left to a library default. The bar's transition and the
+ * drag transition are both refused in JavaScript at their source, which is
+ * where they have to be refused: `motion` and `dnd-kit` both write inline
+ * styles, and an inline style beats a stylesheet rule.
+ *
+ * This is the net under them, for whatever gets added next — a Tailwind
+ * `transition-*` utility, a `tw-animate-css` class, a CSS keyframe. `!important`
+ * is here for exactly one reason: to win against an inline style whose author
+ * forgot to ask.
+ *
+ * §10 names two things that do NOT change under reduced motion, and neither is
+ * broken by this: the loading skeleton keeps its shape and simply does not
+ * pulse, and the connection indicator still changes colour — instantly instead
+ * of over 150ms, which is a change either way.
+ */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

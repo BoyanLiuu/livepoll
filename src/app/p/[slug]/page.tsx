@@ -11,11 +11,38 @@
  * Cache Components is off app-wide.
  */
 
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ManageLink } from "@/components/manage-link";
 import { VoteCard } from "@/components/vote-card";
 import { getPollView } from "@/lib/services/poll";
 import { readVoterToken } from "@/lib/voter";
+
+/*
+ * The question as the document title. Without this every poll's tab read
+ * "Livepoll" from the root layout, so a creator with three polls open could not
+ * tell them apart — and a shared link previewed as the app's name rather than
+ * the thing being asked.
+ *
+ * Reads through the same service as the page. That is a second read per request
+ * on a route that is already dynamic; the in-memory store makes it free today
+ * and at B3 it is one more indexed lookup by slug.
+ */
+export const generateMetadata = async ({
+  params,
+}: PageProps<"/p/[slug]">): Promise<Metadata> => {
+  const { slug } = await params;
+  const view = await getPollView(slug, "");
+  if (view === null) return { title: "Poll not found" };
+  return {
+    title: view.poll.question,
+    /*
+     * The tally is per-viewer and the question is not, so only the question is
+     * safe to put in a description a crawler or a link preview will cache.
+     */
+    description: "Vote and watch the results move.",
+  };
+};
 
 export default async function VotePage({ params }: PageProps<"/p/[slug]">) {
   const { slug } = await params;

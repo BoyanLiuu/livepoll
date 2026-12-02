@@ -11,6 +11,7 @@
 
 import { motion, useReducedMotion } from "motion/react";
 import type { Option } from "@/lib/schemas/poll";
+import { barTransition } from "@/lib/motion";
 import { shareOf, shareText, voteText, type Share } from "@/lib/tally";
 
 /**
@@ -47,18 +48,11 @@ export const ShareBar = ({ share, mine }: { share: Share; mine: boolean }) => {
          */
         animate={{ width: `${Math.min(share.exact, 100)}%` }}
         initial={false}
-        transition={
-          reduced
-            ? /*
-               * `prefers-reduced-motion` gets a defined path, not a courtesy: the
-               * bar jumps to its value. A zero duration rather than a skipped
-               * animation, so there is one code path and the final width cannot
-               * differ between the two.
-               */
-              { duration: 0 }
-            : /* The prototype's "short" duration and its ease-out curve. */
-              { duration: 0.22, ease: [0.16, 1, 0.3, 1] }
-        }
+        /*
+         * The reduced path is a value from `lib/motion.ts`, not a ternary in
+         * this prop — it is a decided rule and it is asserted by a test there.
+         */
+        transition={barTransition(reduced === true)}
       />
     </div>
   );
