@@ -131,3 +131,39 @@ describe("a creator token that cannot be a token", () => {
     expect(result.ok === false && result.error).toBe("invalid");
   });
 });
+
+describe("a tally nobody has earned sight of", () => {
+  it("carries no counts, rather than counts a renderer is asked not to show", async () => {
+    const poll = fixture(SINGLE_OPEN);
+    expect(poll.showResultsBeforeVote).toBe(false);
+
+    // No cookie: this caller has not voted.
+    const tally = await getTally({ pollId: poll.id });
+    if (!tally.ok) throw new Error("expected ok");
+    expect(tally.data.resultsVisible).toBe(false);
+
+    /*
+     * The failure this pins: `getTally` is callable by anyone holding the poll
+     * id, which the vote page hands the browser so it can vote at all. With
+     * `voteCount` in the payload beside `resultsVisible: false`, the running
+     * total the hidden-results setting exists to withhold was one call — or one
+     * look at the page source — away.
+     */
+    for (const option of tally.data.options) {
+      expect(option).not.toHaveProperty("voteCount");
+    }
+    expect(JSON.stringify(tally.data)).not.toContain("voteCount");
+  });
+
+  it("carries them once this voter has voted", async () => {
+    const poll = fixture(SINGLE_OPEN);
+    const option = firstOptionOf(poll.id);
+    await castVote({ pollId: poll.id, optionId: option.id });
+
+    const tally = await getTally({ pollId: poll.id });
+    if (!tally.ok || !tally.data.resultsVisible) {
+      throw new Error("expected a visible tally");
+    }
+    expect(tally.data.options[0]).toHaveProperty("voteCount");
+  });
+});

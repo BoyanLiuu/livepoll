@@ -16,6 +16,7 @@
  */
 
 import type {
+  BallotOption,
   CreatePoll,
   CreatePollResult,
   Option,
@@ -72,24 +73,28 @@ const publicPoll = (poll: StoredPoll): Poll => ({
   createdAt: new Date(poll.createdAt),
 });
 
-const optionsFor = (pollId: string): Option[] =>
+/** The ballot: the answers, in order, and nothing about how they are doing. */
+const ballotFor = (pollId: string): BallotOption[] =>
   [...store.options.values()]
     .filter((option) => option.pollId === pollId)
     .sort((a, b) => a.position - b.position)
-    .map(({ id, label, position }) => ({
-      id,
-      label,
-      position,
-      /*
-       * Counted from the votes rather than stored beside them. Postgres keeps a
-       * denormalised `options.vote_count` that `cast_vote` maintains, because a
-       * count derived on read cannot be incremented atomically under load —
-       * which is the whole concurrency argument. Here the data is small and
-       * single-threaded, so deriving it removes any chance of the two
-       * disagreeing while the real mechanism does not exist yet.
-       */
-      voteCount: store.votes.filter((vote) => vote.optionId === id).length,
-    }));
+    .map(({ id, label, position }) => ({ id, label, position }));
+
+const optionsFor = (pollId: string): Option[] =>
+  ballotFor(pollId).map(({ id, label, position }) => ({
+    id,
+    label,
+    position,
+    /*
+     * Counted from the votes rather than stored beside them. Postgres keeps a
+     * denormalised `options.vote_count` that `cast_vote` maintains, because a
+     * count derived on read cannot be incremented atomically under load —
+     * which is the whole concurrency argument. Here the data is small and
+     * single-threaded, so deriving it removes any chance of the two
+     * disagreeing while the real mechanism does not exist yet.
+     */
+    voteCount: store.votes.filter((vote) => vote.optionId === id).length,
+  }));
 
 /** People, not selections — the denominator a percentage is taken against. */
 const respondentsFor = (pollId: string): number =>
@@ -116,17 +121,31 @@ const lastVoteAtFor = (pollId: string): Date | null => {
   return times.length === 0 ? null : new Date(Math.max(...times));
 };
 
+/*
+ * THE ONE PLACE THE COUNTS ARE HANDED OUT, and the one place that decides
+ * whether they may be. Every read goes through here — the vote page, a vote's
+ * response, and `getTally` — so a caller cannot assemble a tally that carries
+ * counts it should not have.
+ */
 const tallyFor = (pollId: string, voterToken: string): Tally => {
   const poll = store.polls.get(pollId);
   const mySelection = selectionFor(pollId, voterToken);
-  return {
-    options: optionsFor(pollId),
+  const common = {
     respondentCount: respondentsFor(pollId),
     mySelection,
     lastVoteAt: lastVoteAtFor(pollId),
-    resultsVisible:
-      (poll?.showResultsBeforeVote ?? false) || mySelection.length > 0,
   };
+
+  /*
+   * Results default to hidden so a running total cannot anchor a first vote.
+   * Having voted earns sight of it; so does the creator having said so.
+   */
+  const resultsVisible =
+    (poll?.showResultsBeforeVote ?? false) || mySelection.length > 0;
+
+  return resultsVisible
+    ? { ...common, resultsVisible: true, options: optionsFor(pollId) }
+    : { ...common, resultsVisible: false, options: ballotFor(pollId) };
 };
 
 export const createPoll = async (
@@ -183,21 +202,12 @@ export const getPollView = async (
   const poll = bySlug(slug);
   if (poll === undefined) return null;
 
-  const mySelection = selectionFor(poll.id, voterToken);
-
-  return {
-    poll: publicPoll(poll),
-    options: optionsFor(poll.id),
-    respondentCount: respondentsFor(poll.id),
-    mySelection,
-    lastVoteAt: lastVoteAtFor(poll.id),
-    /*
-     * Resolved here, not in the component. Results default to hidden so the
-     * running tally cannot anchor a first vote, and whether this viewer has
-     * earned sight of it is part of what makes the response per-viewer.
-     */
-    resultsVisible: poll.showResultsBeforeVote || mySelection.length > 0,
-  };
+  /*
+   * The same `tallyFor` the vote path uses, rather than a second assembly of
+   * the same fields. The visibility rule was written twice before, which is one
+   * copy too many for a rule that decides what leaves the server.
+   */
+  return { poll: publicPoll(poll), tally: tallyFor(poll.id, voterToken) };
 };
 
 export const getTally = async (

@@ -192,10 +192,22 @@ export type Poll = {
   createdAt: Date;
 };
 
-export type Option = {
+/**
+ * An answer as it appears on a ballot: no count.
+ *
+ * Separate from `Option` because a tally this viewer may not see must not be
+ * SENT to them, not merely left unrendered. Hiding a count in the component
+ * still puts it in the page source and in the action's response, where anyone
+ * curious reads the running total the hidden-results setting exists to withhold
+ * — and `getTally` is callable by anyone holding the poll id.
+ */
+export type BallotOption = {
   id: string;
   label: string;
   position: number;
+};
+
+export type Option = BallotOption & {
   voteCount: number;
 };
 
@@ -210,34 +222,42 @@ export type Option = {
  * `resultsVisible` is the server's to decide, not a component's, for the same
  * reason it is on `PollView`.
  */
-export type Tally = {
-  options: Option[];
-  respondentCount: number;
-  mySelection: string[];
-  lastVoteAt: Date | null;
-  resultsVisible: boolean;
-};
-
-/**
- * Everything the vote page needs, resolved per request because three of these
- * fields are private to the viewer.
- */
-export type PollView = {
-  poll: Poll;
-  options: Option[];
+type TallyCommon = {
   /**
    * People, not selections. The denominator a percentage is taken against, so
-   * a multi-answer poll's bars can legitimately sum past 100%.
+   * a multi-answer poll's bars can legitimately sum past 100%. Public either
+   * way: it says how busy the poll is, not which answer is winning, and §5
+   * publishes it through `poll_tallies` for the anon key to read.
    */
   respondentCount: number;
   /** Option ids currently chosen by this voter. Empty when they have not voted. */
   mySelection: string[];
   /** Null until someone votes. Drives the "Last vote" row. */
   lastVoteAt: Date | null;
-  /**
-   * Decided by the server, not the component: `showResultsBeforeVote`, or this
-   * voter has already voted. The component cannot work it out, because whether
-   * the tally is visible is part of what makes the response per-viewer.
-   */
-  resultsVisible: boolean;
+};
+
+/**
+ * DISCRIMINATED ON `resultsVisible`, so a hidden tally cannot carry counts.
+ *
+ * `resultsVisible` is the server's to decide — `showResultsBeforeVote`, or this
+ * voter has already voted — and it used to be advice a renderer could ignore,
+ * with every `voteCount` sitting in the payload beside it. A renderer cannot
+ * leak what it was never given, which is the only version of this rule that
+ * holds for a payload a person can read directly.
+ */
+export type Tally =
+  | (TallyCommon & { resultsVisible: true; options: Option[] })
+  | (TallyCommon & { resultsVisible: false; options: BallotOption[] });
+
+/**
+ * Everything the vote page needs, resolved per request because the tally is
+ * private to the viewer.
+ *
+ * The numbers are NESTED rather than spread beside the poll, so the one value a
+ * vote replaces is one value — and so the union above keeps its discriminant
+ * instead of being flattened into fields a caller can read independently.
+ */
+export type PollView = {
+  poll: Poll;
+  tally: Tally;
 };

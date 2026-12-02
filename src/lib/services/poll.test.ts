@@ -10,6 +10,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Tally } from "@/lib/schemas/poll";
 import {
   castVote,
   createPoll,
@@ -38,7 +39,24 @@ const ipHash = "ip-hash-under-test";
 const view = async (slug: string) => {
   const result = await getPollView(slug, voter);
   if (result === null) throw new Error(`fixture ${slug} missing`);
-  return result;
+  /*
+   * Flattened, because `PollView` nests the numbers under `tally` and these
+   * assertions read them directly. `tally` is kept under its own name too, for
+   * the ones that assert on the visible/hidden union rather than a value.
+   */
+  return { ...result.tally, poll: result.poll, tally: result.tally };
+};
+
+/**
+ * Narrows a tally this viewer has earned sight of.
+ *
+ * Throws rather than asserting, so a caller gets the counts or the test fails
+ * saying why — and so every `voteCount` read below doubles as a check that the
+ * visibility gate opened when it should have.
+ */
+const withCounts = (tally: Tally) => {
+  if (!tally.resultsVisible) throw new Error("expected a visible tally");
+  return tally;
 };
 
 beforeEach(() => {
@@ -46,17 +64,22 @@ beforeEach(() => {
 });
 
 describe("fixtures", () => {
-  it("derives counts from votes, so they cannot disagree", async () => {
+  it("counts the people who answered, whether or not they may see the tally", async () => {
     const poll = await view(SINGLE_OPEN);
-    const total = poll.options.reduce((sum, o) => sum + o.voteCount, 0);
-    expect(total).toBe(38);
-    // One answer each, so people and selections are the same number.
+    // One answer each, so people and selections are the same number: 38.
     expect(poll.respondentCount).toBe(38);
+    /*
+     * And no per-option counts, because this viewer has not voted on a poll
+     * whose creator left the results hidden. `respondentCount` stays: it says
+     * how busy the poll is, not which answer is winning.
+     */
+    expect(poll.tally.resultsVisible).toBe(false);
   });
 
-  it("gives the multi-answer poll more selections than people", async () => {
+  it("derives counts from votes, so they cannot disagree", async () => {
     const poll = await view(MULTI_SHOWN);
-    const selections = poll.options.reduce((sum, o) => sum + o.voteCount, 0);
+    const tally = withCounts(poll.tally);
+    const selections = tally.options.reduce((sum, o) => sum + o.voteCount, 0);
     expect(selections).toBe(61);
     expect(poll.respondentCount).toBe(34);
     // Which is what makes the bars legitimately sum past 100%.
@@ -67,7 +90,6 @@ describe("fixtures", () => {
     const poll = await view(NO_VOTES);
     expect(poll.respondentCount).toBe(0);
     expect(poll.lastVoteAt).toBeNull();
-    expect(poll.options.every((o) => o.voteCount === 0)).toBe(true);
   });
 
   it("separates a scheduled close from an actual one", async () => {
@@ -136,7 +158,7 @@ describe("castVote", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data.options[0].voteCount).toBe(16);
+    expect(withCounts(result.data).options[0].voteCount).toBe(16);
     expect(result.data.respondentCount).toBe(39);
     expect(result.data.mySelection).toEqual([before.options[0].id]);
   });
@@ -161,11 +183,14 @@ describe("castVote", () => {
 
     expect(moved.ok).toBe(true);
     if (!moved.ok) return;
-    const total = moved.data.options.reduce((sum, o) => sum + o.voteCount, 0);
+    const total = withCounts(moved.data).options.reduce(
+      (sum, o) => sum + o.voteCount,
+      0,
+    );
     // One vote in, one vote moved: 38 + 1, and the move adds nothing.
     expect(total).toBe(39);
-    expect(moved.data.options[0].voteCount).toBe(15);
-    expect(moved.data.options[1].voteCount).toBe(12);
+    expect(withCounts(moved.data).options[0].voteCount).toBe(15);
+    expect(withCounts(moved.data).options[1].voteCount).toBe(12);
     expect(moved.data.mySelection).toEqual([second]);
     // Still one person, not two.
     expect(moved.data.respondentCount).toBe(39);
@@ -191,7 +216,7 @@ describe("castVote", () => {
     expect(off.ok).toBe(true);
     if (!off.ok) return;
     expect(off.data.mySelection).toEqual([]);
-    expect(off.data.options[0].voteCount).toBe(14);
+    expect(withCounts(off.data).options[0].voteCount).toBe(14);
     // Their last selection went, so they stop counting as a respondent.
     expect(off.data.respondentCount).toBe(34);
   });
@@ -327,7 +352,7 @@ describe("the defects the A3 review found", () => {
      * here would mean a retry after a lost response destroys the vote.
      */
     expect(again.data.mySelection).toEqual([option]);
-    expect(again.data.options[0].voteCount).toBe(16);
+    expect(withCounts(again.data).options[0].voteCount).toBe(16);
     expect(again.data.respondentCount).toBe(39);
     expect(again.data.resultsVisible).toBe(true);
   });
