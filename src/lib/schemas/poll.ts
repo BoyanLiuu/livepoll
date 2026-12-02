@@ -173,6 +173,16 @@ export const deletePollArgsSchema = z.object({
 
 export const getTallyArgsSchema = z.object({ pollId: pollIdSchema });
 
+/*
+ * The same pair as `deletePoll`, named separately rather than aliased: this one
+ * authorizes a READ, and a later change to either should not silently move the
+ * other. They are two sentences that happen to agree today.
+ */
+export const getManageViewArgsSchema = z.object({
+  slug: slugSchema,
+  creatorToken: z.uuid(),
+});
+
 /** A poll as anything but the creator may see it: no `creator_token`. */
 export type Poll = {
   id: string;
@@ -260,4 +270,26 @@ export type Tally =
 export type PollView = {
   poll: Poll;
   tally: Tally;
+};
+
+/**
+ * What the manage screen needs. Not a `PollView`: the shapes differ in the one
+ * way that matters.
+ *
+ * **The counts are always here.** `show_results_before_vote` governs what a
+ * VOTER sees before voting — it is there so a running total cannot anchor a
+ * first vote. The creator set it, owns the poll, and is reading the screen whose
+ * entire purpose is watching the numbers, so applying it to them would withhold
+ * a poll's results from the one person entitled to them. Reaching this type at
+ * all requires a matching `creator_token`, which is the whole permission model.
+ *
+ * There is no `mySelection`. A creator may well have voted, and the design does
+ * not mark their own answer here — this screen is about the poll, not about
+ * their place in it.
+ */
+export type ManageView = {
+  poll: Poll;
+  options: Option[];
+  respondentCount: number;
+  lastVoteAt: Date | null;
 };

@@ -12,6 +12,7 @@
  */
 
 import { notFound } from "next/navigation";
+import { ManageLink } from "@/components/manage-link";
 import { VoteCard } from "@/components/vote-card";
 import { getPollView } from "@/lib/services/poll";
 import { readVoterToken } from "@/lib/voter";
@@ -34,6 +35,12 @@ export default async function VotePage({ params }: PageProps<"/p/[slug]">) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col justify-center gap-6 px-6 py-12">
       <VoteCard initial={view} />
+      {/*
+        Only renders for the browser holding this poll's token, and decides
+        that in the browser — the server cannot read `localStorage`, and asking
+        it would mean sending the token to a page every voter loads.
+      */}
+      <ManageLink slug={slug} />
     </main>
   );
 }

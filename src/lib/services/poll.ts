@@ -19,6 +19,7 @@ import type {
   BallotOption,
   CreatePoll,
   CreatePollResult,
+  ManageView,
   Option,
   Poll,
   PollView,
@@ -289,6 +290,43 @@ export const castVote = async (args: {
   }
 
   return { ok: true, data: tallyFor(pollId, voterToken) };
+};
+
+/**
+ * The manage screen's data, or a refusal.
+ *
+ * The one READ that needs the creator token, because the screen it feeds is
+ * client-rendered — `creator_token` lives in `localStorage`, where no Server
+ * Component can reach it, so the gate cannot sit where the page is produced.
+ *
+ * Refuses exactly as the mutations do, and in the same order: an unknown slug
+ * before a token check, because a deleted poll is gone for its creator too and
+ * "forbidden" would wrongly suggest it still exists.
+ */
+export const getManageView = async (args: {
+  slug: string;
+  creatorToken: string;
+}): Promise<Result<ManageView>> => {
+  const poll = bySlug(args.slug);
+  if (poll === undefined) return { ok: false, error: "unknown-poll" };
+  if (poll.creatorToken !== args.creatorToken) {
+    return { ok: false, error: "forbidden" };
+  }
+
+  return {
+    ok: true,
+    data: {
+      poll: publicPoll(poll),
+      /*
+       * `optionsFor`, not `tallyFor`. The creator always sees the counts — the
+       * hidden-results setting is about not anchoring a voter's first vote, and
+       * the person who set it is owed the results of their own poll.
+       */
+      options: optionsFor(poll.id),
+      respondentCount: respondentsFor(poll.id),
+      lastVoteAt: lastVoteAtFor(poll.id),
+    },
+  };
 };
 
 export const setPollOpen = async (args: {

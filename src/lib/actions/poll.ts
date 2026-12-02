@@ -18,10 +18,12 @@ import {
   castVoteArgsSchema,
   createPollSchema,
   deletePollArgsSchema,
+  getManageViewArgsSchema,
   getTallyArgsSchema,
   setPollOpenArgsSchema,
   type CreatePollResult,
   type CreatePollValues,
+  type ManageView,
   type Poll,
   type ServiceError,
   type Tally,
@@ -168,6 +170,24 @@ export const deletePoll = async (args: {
   const parsed = deletePollArgsSchema.safeParse(args);
   if (!parsed.success) return forbiddenIfOnlyTheToken(parsed.error);
   return service.deletePoll(parsed.data);
+};
+
+/**
+ * The manage screen's data. **The one read that is an action rather than a
+ * server render**, and the exception is forced: `/p/[slug]/manage` is
+ * client-rendered because its authorizing secret is in `localStorage`, so the
+ * page cannot be gated where it is produced and the client has to ask.
+ *
+ * A malformed token answers `forbidden` like the mutations, so the screen has
+ * one refusal state rather than two that mean the same thing.
+ */
+export const getManageView = async (args: {
+  slug: string;
+  creatorToken: string;
+}): Promise<ActionResult<ManageView>> => {
+  const parsed = getManageViewArgsSchema.safeParse(args);
+  if (!parsed.success) return forbiddenIfOnlyTheToken(parsed.error);
+  return service.getManageView(parsed.data);
 };
 
 /**

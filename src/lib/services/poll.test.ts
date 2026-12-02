@@ -15,6 +15,7 @@ import {
   castVote,
   createPoll,
   deletePoll,
+  getManageView,
   getPollView,
   getTally,
   setPollOpen,
@@ -582,5 +583,67 @@ describe("taking back your only vote", () => {
     // And a refetch agrees, rather than the gate depending on which call it was.
     const again = await getTally(poll.id, voter);
     expect(again.ok && again.data.resultsVisible).toBe(false);
+  });
+});
+
+describe("getManageView", () => {
+  it("gives the creator the counts even on a poll that hides them", async () => {
+    /*
+     * The rule it would be easy to get wrong by being consistent:
+     * `showResultsBeforeVote` exists so a running total cannot anchor a
+     * VOTER's first vote. Applying it to the creator would withhold a poll's
+     * results from the person who set it and owns it, on the screen whose
+     * whole purpose is watching them.
+     */
+    const poll = bySlugInStore(SINGLE_OPEN);
+    expect(poll.showResultsBeforeVote).toBe(false);
+
+    const result = await getManageView({
+      slug: SINGLE_OPEN,
+      creatorToken: FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    });
+    if (!result.ok) throw new Error("expected ok");
+
+    expect(result.data.options[0].voteCount).toBe(15);
+    expect(result.data.respondentCount).toBe(38);
+    expect(result.data.lastVoteAt).not.toBeNull();
+  });
+
+  it("refuses a token that does not match, and says forbidden", async () => {
+    const result = await getManageView({
+      slug: SINGLE_OPEN,
+      creatorToken: FIXTURE_CREATOR_TOKENS.Lm3vR8tc,
+    });
+    expect(result).toEqual({ ok: false, error: "forbidden" });
+  });
+
+  it("never returns the creator token to the caller", async () => {
+    const result = await getManageView({
+      slug: SINGLE_OPEN,
+      creatorToken: FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    });
+    if (!result.ok) throw new Error("expected ok");
+    /*
+     * The caller already holds it, so echoing it back is not a disclosure — it
+     * is a habit that puts the token into a render tree, which is how it ends
+     * up in page source on some later screen.
+     */
+    expect(JSON.stringify(result.data)).not.toContain(
+      FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    );
+  });
+
+  it("says unknown-poll for a deleted poll rather than forbidden", async () => {
+    await deletePoll({
+      slug: SINGLE_OPEN,
+      creatorToken: FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    });
+
+    const result = await getManageView({
+      slug: SINGLE_OPEN,
+      creatorToken: FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+    });
+    // `forbidden` would tell its own creator the poll still exists somewhere.
+    expect(result).toEqual({ ok: false, error: "unknown-poll" });
   });
 });
