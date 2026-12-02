@@ -9,6 +9,7 @@
  */
 
 import "server-only";
+import { createHash } from "node:crypto";
 import { cookies, headers } from "next/headers";
 
 const COOKIE = "voter_token";
@@ -147,18 +148,86 @@ const embedAttributes = async (): Promise<
 };
 
 /**
- * The per-client value the rate limit will be keyed on, with `poll_id`.
+ * The per-client value the rate limit is keyed on, with `poll_id`.
  *
- * **Empty until B2.** Nothing reads it yet: the limiter lives inside
- * `cast_vote`, which does not exist. It is threaded through anyway because
- * `castVote`'s signature is final from A3, and because B7's load tests have to
- * hand each simulated voter its own value — 500 votes sharing one is precisely
- * what the limiter rejects, and the alternative is a test-only bypass.
+ * `sha256(ip + pepper)`, and the pepper is REQUIRED. Unset, this throws and no
+ * vote can be cast — there is no `NODE_ENV` escape hatch, for the reason
+ * `.env.example` gives: an unsalted hash of an IPv4 address is reversible by
+ * exhaustion, so a limiter that quietly degraded to storing addresses would be
+ * worse than one that stops.
  *
- * B2 MUST replace this with `sha256(ip + pepper)` and make the pepper a
- * required secret that fails closed. An unsalted hash of an IPv4 address is
- * reversible by exhaustion, so the pepper is not optional once the value is
- * stored — and deriving a half-strength one now would be a secret-shaped thing
- * that is not a secret.
+ * It is a PARAMETER to the service rather than something the function reads
+ * from the request, so B7's load tests can hand each simulated voter its own
+ * value — 500 votes sharing one is precisely what the limiter rejects, and the
+ * alternative is a test-only bypass, which is production code whose purpose is
+ * to be switched off.
  */
-export const ipHashForRateLimit = async (): Promise<string> => "";
+export const ipHashForRateLimit = async (): Promise<string> => {
+  const pepper = process.env.LIVEPOLL_IP_PEPPER;
+  if (pepper === undefined || pepper === "") {
+    throw new Error(
+      "LIVEPOLL_IP_PEPPER is not set. The rate limit hashes the voter's IP " +
+        "with it, and an unpeppered hash of an address is reversible by " +
+        "exhaustion — so this fails closed rather than storing addresses.",
+    );
+  }
+
+  /*
+   * `x-real-ip` FIRST, and `x-forwarded-for`'s LAST entry as the fallback —
+   * the opposite of the usual advice, and the first version here had it wrong.
+   *
+   * The leftmost `x-forwarded-for` entry is the one a CLIENT can write: our
+   * edge appends to the chain rather than replacing it, so a request arriving
+   * with `x-forwarded-for: 1.2.3.4` keeps that value in front of its real
+   * address. Keying the limit on it means a new "address" per request and no
+   * limit at all. The LAST entry is the one our own infrastructure appended,
+   * which is the only part of the header we have any reason to trust.
+   *
+   * `x-real-ip` is set by the platform and not forwarded from the client, so it
+   * is preferred where present.
+   */
+  const head = await headers();
+
+  /*
+   * `??` WOULD NOT DO IT. A header that is present but empty trims to `""`,
+   * which is not nullish — so the fallback was skipped and every voter
+   * collapsed into the one unknown-address bucket below, rate-limiting a whole
+   * room as if it were a single client. Emptiness has to be checked, not just
+   * absence.
+   */
+  const firstNonEmpty = (...values: (string | undefined | null)[]) => {
+    for (const value of values) {
+      const trimmed = value?.trim();
+      if (trimmed !== undefined && trimmed !== "") return trimmed;
+    }
+    return undefined;
+  };
+
+  const chain =
+    head
+      .get("x-forwarded-for")
+      ?.split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "") ?? [];
+
+  /*
+   * The LAST chain entry assumes exactly one appending hop in front of this
+   * app, which is what Vercel gives. Behind two, that value is a shared
+   * internal proxy and every voter lands in one bucket — so `x-real-ip`, which
+   * the platform sets to the client and does not forward, is preferred and the
+   * chain is only the fallback. Worth re-checking against the real headers at
+   * deploy rather than trusting this comment.
+   */
+  const ip = firstNonEmpty(head.get("x-real-ip"), chain[chain.length - 1]);
+
+  /*
+   * No address — local development sends neither header — hashes a fixed
+   * marker instead. Every such request then shares ONE bucket, which is the
+   * conservative direction: unknown callers are limited together rather than
+   * each handed their own allowance. 300 in ninety seconds is generous enough
+   * that it does not get in the way locally.
+   */
+  const material = ip ?? "no-client-address";
+
+  return createHash("sha256").update(`${material}${pepper}`).digest("hex");
+};

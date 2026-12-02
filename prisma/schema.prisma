@@ -1,9 +1,16 @@
-// The schema. Tables arrive at B2 — B1 is the connection and nothing else, so
-// this file declares where they will live and declares no model yet.
+// ARCHITECTURE §3, as Prisma sees it.
 //
-// `prisma db push` is never safe against this database: it is one project
-// shared by every app in this workspace, and push diffs the whole thing.
-// Migrations only.
+// READ THIS FIRST: three things in this database are NOT in this file, because
+// the schema DSL cannot express them. They live in hand-written SQL inside
+// `migrations/*/migration.sql`:
+//
+//   1. `livepoll.cast_vote` — the whole vote path (§4)
+//   2. the RLS policies and `GRANT USAGE ON SCHEMA livepoll TO anon`
+//   3. the Realtime publication and `REPLICA IDENTITY FULL`
+//
+// `prisma db push` is therefore never safe here: it diffs this file against the
+// database and would drop all three. Migrations only — and the database is one
+// project shared with `cadence`, `paste` and `hacker_news_clone`.
 
 generator client {
   provider = "prisma-client"
@@ -16,8 +23,152 @@ datasource db {
   // URL goes to the PrismaPg adapter and the migrate URL to `prisma.config.ts`.
   //
   // ONE SHARED SUPABASE PROJECT, ONE SCHEMA PER APP. Livepoll owns `livepoll`
-  // and touches nothing in `cadence`, `paste`, `hacker_news_clone` or `public`
-  // — which is why a table name here can collide with another app's without
-  // either knowing. Matches `cadence` and `paste`.
-  schemas  = ["livepoll"]
+  // and touches nothing else, which is why a table name here can collide with
+  // another app's without either knowing.
+  schemas = ["livepoll"]
+}
+
+/// A poll. Immutable once created except `is_open` and `closed_at` — the
+/// question and the answers are write-once, because changing them under people
+/// who have already voted makes their votes mean something they did not choose.
+model Poll {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+
+  /// Eight random base62 characters. `UNIQUE` is what makes the service's
+  /// retry-on-collision correct rather than hopeful.
+  slug     String @unique
+  question String
+
+  /// Returned once, by `createPoll`, and never on a read. The whole permission
+  /// model for close, reopen and delete is possession of this.
+  creatorToken String @map("creator_token") @db.Uuid
+
+  /// The only mutable field. "Open right now" also depends on `closes_at`,
+  /// which the service derives rather than storing twice.
+  isOpen Boolean @default(true) @map("is_open")
+
+  /// When it was closed BY HAND. An auto-closed poll has this null and a
+  /// `closes_at` in the past, which is how the two are told apart.
+  closedAt DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  allowMultiple          Boolean   @default(false) @map("allow_multiple")
+  showResultsBeforeVote  Boolean   @default(false) @map("show_results_before_vote")
+  closesAt               DateTime? @map("closes_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  options  Option[]
+  votes    Vote[]
+  attempts VoteAttempt[]
+  tally    PollTally?
+
+  @@map("polls")
+  @@schema("livepoll")
+}
+
+/// An answer. `position` comes from the order of the rows in the create form
+/// and never changes.
+model Option {
+  id     String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pollId String @map("poll_id") @db.Uuid
+
+  label    String
+  position  Int
+
+  /// DENORMALISED ON PURPOSE. Counting `votes` on every read is correct but
+  /// means a GROUP BY per subscriber per update; this is the published value
+  /// and `votes` is the audit trail that can recompute it. `cast_vote`
+  /// maintains it, and a `CHECK (vote_count >= 0)` added in the migration
+  /// aborts a bad decrement rather than rendering "−3 votes" on a projector.
+  voteCount Int @default(0) @map("vote_count")
+
+  poll  Poll   @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  votes Vote[]
+
+  /// The read order on every screen.
+  @@index([pollId, position])
+  @@map("options")
+  @@schema("livepoll")
+}
+
+/// The one public number: PEOPLE, not selections — the denominator a
+/// percentage is taken against. Its own table because it is in the Realtime
+/// publication and readable by the published anon key, which `polls` and
+/// `votes` must never be.
+model PollTally {
+  pollId          String @id @map("poll_id") @db.Uuid
+  respondentCount Int    @default(0) @map("respondent_count")
+
+  poll Poll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  @@map("poll_tallies")
+  @@schema("livepoll")
+}
+
+/// One voter's selection of one option. The audit trail behind
+/// `options.vote_count`.
+model Vote {
+  id       String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  pollId   String @map("poll_id") @db.Uuid
+  optionId String @map("option_id") @db.Uuid
+
+  /// Opaque, server-minted, held in an httpOnly cookie. Never supplied by the
+  /// client: a client that can name its own identity makes the unique
+  /// constraint below worthless.
+  voterToken String @map("voter_token")
+
+  /// First vote, never rewritten — the sparkline reads this, so it keeps
+  /// showing when the room actually voted.
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  /// Moves when the pick changes. A change is not a new vote.
+  changedAt DateTime? @map("changed_at") @db.Timestamptz(6)
+
+  poll   Poll   @relation(fields: [pollId], references: [id], onDelete: Cascade)
+  option Option @relation(fields: [optionId], references: [id], onDelete: Cascade)
+
+  /// THE CONSTRAINT THAT CARRIES THE VOTING RULES. One person holds at most one
+  /// vote PER OPTION, so a multi-answer poll allows several picks and no
+  /// double-count of any one. Single-answer is the same rule with the selection
+  /// capped at one, enforced inside `cast_vote` — a partial index would have to
+  /// read `polls.allow_multiple` from another table, which Postgres cannot do
+  /// in an index predicate.
+  ///
+  /// It is also what makes a retry after a lost response safe: a duplicate
+  /// insert conflicts instead of destroying the voter's vote.
+  @@unique([pollId, voterToken, optionId])
+  /// No separate `(poll_id, voter_token)` index: it is a PREFIX of the unique
+  /// index above, which already serves every lookup of this voter's selection.
+  /// A second one would be write cost on the vote path for nothing.
+  /// `max(created_at)` for the Last vote row, and the sparkline's range.
+  @@index([pollId, createdAt])
+  @@map("votes")
+  @@schema("livepoll")
+}
+
+/// One ATTEMPT to vote, which is what the rate limit counts.
+///
+/// Not a column on `votes`, and the reason is the whole point of the limit: a
+/// re-vote only UPDATEs a row and a deselect DELETEs one, so counting surviving
+/// votes in a window leaves toggling unbounded — the exact flood the limit
+/// exists to stop. Attempts only ever accumulate.
+///
+/// It also keeps the network identifier OFF the vote: there is no per-vote
+/// record linking a vote to an address, and these rows are pruned by
+/// `cast_vote` itself for the key it is handling, so nothing has to sweep them.
+model VoteAttempt {
+  id     BigInt @id @default(autoincrement())
+  pollId String @map("poll_id") @db.Uuid
+
+  /// `sha256(ip + pepper)`. Peppered because an unsalted hash of an IPv4
+  /// address is reversible by exhaustion — the whole space is four billion.
+  ipHash String @map("ip_hash")
+
+  at DateTime @default(now()) @db.Timestamptz(6)
+
+  poll Poll @relation(fields: [pollId], references: [id], onDelete: Cascade)
+
+  /// The window query, and the prune.
+  @@index([pollId, ipHash, at])
+  @@map("vote_attempts")
+  @@schema("livepoll")
 }
