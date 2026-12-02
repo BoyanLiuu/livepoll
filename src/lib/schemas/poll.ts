@@ -47,11 +47,11 @@ const closesAtSchema = z.preprocess(
   z.coerce.date().optional(),
 );
 
-export const createPollSchema = z.object({
+const createPollObject = z.object({
   question: z
     .string()
     .trim()
-    .min(1, "Ask something first.")
+    .min(1, "Write the question people will answer.")
     .max(QUESTION_MAX, `Keep the question under ${QUESTION_MAX} characters.`),
 
   options: z
@@ -76,8 +76,35 @@ export const createPollSchema = z.object({
    */
   closesAt: closesAtSchema.refine(
     (value) => value === undefined || value.getTime() > Date.now(),
-    { message: "Pick a closing time in the future." },
+    { message: "Pick a time after now, or leave it empty." },
   ),
+});
+
+/*
+ * Two answers that read the same are rejected, case-insensitively — the
+ * prototype has the copy for it, and a poll offering "Tacos" twice splits the
+ * votes for one thing between two bars and reports neither correctly.
+ *
+ * As a `superRefine` rather than a field rule, because the fault is a relation
+ * between rows: the issue is attached to the LATER row, which is the one the
+ * person just typed, so the form marks what they can fix rather than the
+ * answer they wrote first.
+ */
+export const createPollSchema = createPollObject.superRefine((value, ctx) => {
+  const seen = new Map<string, number>();
+  value.options.forEach((option, index) => {
+    const key = option.label.trim().toLowerCase();
+    if (key === "") return;
+    if (seen.has(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["options", index, "label"],
+        message: `“${option.label.trim()}” is already an answer.`,
+      });
+      return;
+    }
+    seen.set(key, index);
+  });
 });
 
 /** What the form holds while it is being filled in: booleans may be absent. */

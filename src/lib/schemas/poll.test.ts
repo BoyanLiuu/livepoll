@@ -112,3 +112,59 @@ describe("createPollSchema", () => {
     expect(parsed.closesAt?.getFullYear()).toBe(2099);
   });
 });
+
+describe("createPollSchema — answers that read the same", () => {
+  const withOptions = (...labels: string[]) => ({
+    question: "Where should we eat?",
+    options: labels.map((label) => ({ label })),
+  });
+
+  it("rejects a duplicate, case- and whitespace-insensitively", () => {
+    for (const pair of [
+      ["Tacos", "Tacos"],
+      ["Tacos", "tacos"],
+      ["Tacos", "  TACOS  "],
+    ]) {
+      const result = createPollSchema.safeParse(withOptions(...pair));
+      expect(result.success).toBe(false);
+    }
+  });
+
+  it("blames the later row, which is the one the person just typed", () => {
+    const result = createPollSchema.safeParse(
+      withOptions("Tacos", "Noodles", "tacos"),
+    );
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    const paths = result.error.issues.map((issue) => issue.path.join("."));
+    expect(paths).toContain("options.2.label");
+    expect(paths).not.toContain("options.0.label");
+  });
+
+  it("quotes back what they just typed, not the row above", () => {
+    const result = createPollSchema.safeParse(withOptions("Tacos", "tacos"));
+    if (result.success) throw new Error("expected a failure");
+    /*
+     * "tacos", the text in the offending row — matching the prototype. Quoting
+     * the earlier "Tacos" would name a different string from the one in front
+     * of them.
+     */
+    expect(result.error.issues[0].message).toBe(
+      "“tacos” is already an answer.",
+    );
+  });
+
+  it("does not treat two empty rows as duplicates of each other", () => {
+    const result = createPollSchema.safeParse(withOptions("", ""));
+    if (result.success) throw new Error("expected a failure");
+    // Empty rows fail for being empty, not for matching.
+    const messages = result.error.issues.map((issue) => issue.message);
+    expect(messages.some((m) => m.includes("already an answer"))).toBe(false);
+  });
+
+  it("still accepts answers that merely resemble each other", () => {
+    expect(
+      createPollSchema.safeParse(withOptions("Tacos", "Taco")).success,
+    ).toBe(true);
+  });
+});

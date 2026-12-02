@@ -16,7 +16,12 @@ export default defineConfig({
     },
   },
   test: {
-    include: ["src/**/*.test.ts"],
+    /*
+     * `.tsx` too, for the component tests. They stay on the `node` default and
+     * opt into jsdom with a `@vitest-environment` docblock, so one form test
+     * does not slow every schema test down behind a DOM nobody asked for.
+     */
+    include: ["src/**/*.test.ts", "src/**/*.test.tsx"],
     exclude: ["e2e/**", "node_modules/**"],
     environment: "node",
   },

@@ -1,0 +1,229 @@
+"use client";
+
+/*
+ * The answer rows: add, remove, and reorder by drag or by keyboard.
+ *
+ * `dnd-kit` is here for its keyboard sensor, not for the dragging. Reordering
+ * that only works with a mouse is reordering that some people cannot do at
+ * all, so the keyboard path is part of the capability rather than a courtesy.
+ */
+
+import {
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import { restrictToVerticalAxis } from "@dnd-kit/modifiers";
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { GripVertical, Plus, X } from "lucide-react";
+import type { FieldErrors, UseFormRegisterReturn } from "react-hook-form";
+import { OPTIONS_MAX, OPTIONS_MIN, OPTION_LABEL_MAX } from "@/lib/schemas/poll";
+
+/* Only the id is needed: the input's value comes from the form, via `registerLabel`. */
+export type OptionRow = { id: string };
+
+type Props = {
+  rows: OptionRow[];
+  errors: FieldErrors | undefined;
+  /*
+   * The real return type, not `Record<string, unknown>`. This value is spread
+   * straight onto an `<input>`, so a looser type lets a change in what
+   * `register` hands back compile clean and break in the browser.
+   */
+  registerLabel: (index: number) => UseFormRegisterReturn;
+  onAdd: () => void;
+  onRemove: (index: number) => void;
+  onMove: (from: number, to: number) => void;
+};
+
+/* The design's placeholders: the first two coax, the rest stay quiet. */
+const PLACEHOLDERS = ["An answer", "Another answer"];
+const placeholderFor = (index: number) => PLACEHOLDERS[index] ?? "";
+
+const Row = ({
+  row,
+  index,
+  total,
+  error,
+  registerLabel,
+  onRemove,
+}: {
+  row: OptionRow;
+  index: number;
+  total: number;
+  error: string | undefined;
+  /*
+   * The real return type, not `Record<string, unknown>`. This value is spread
+   * straight onto an `<input>`, so a looser type lets a change in what
+   * `register` hands back compile clean and break in the browser.
+   */
+  registerLabel: (index: number) => UseFormRegisterReturn;
+  onRemove: (index: number) => void;
+}) => {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: row.id });
+
+  const inputId = `f-answer-${index + 1}`;
+  const helpId = `${inputId}-help`;
+  /* At the minimum there is nothing to remove without breaking the poll. */
+  const removable = total > OPTIONS_MIN;
+
+  return (
+    <li
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={`flex flex-col gap-1 ${isDragging ? "opacity-60" : ""}`}
+    >
+      <label className="sr-only" htmlFor={inputId}>
+        Answer {index + 1}
+      </label>
+
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          className="cursor-grab touch-none p-1 text-muted-ink hover:text-ink"
+          /*
+           * The handle is a real button so it is tabbable, which is what makes
+           * the keyboard sensor reachable at all. The label names the position,
+           * because "reorder" alone does not say what moves or from where.
+           */
+          aria-label={`Reorder answer ${index + 1} of ${total}`}
+          {...attributes}
+          {...listeners}
+        >
+          <GripVertical aria-hidden className="size-4" />
+        </button>
+
+        <input
+          id={inputId}
+          type="text"
+          maxLength={OPTION_LABEL_MAX}
+          autoComplete="off"
+          placeholder={placeholderFor(index)}
+          aria-describedby={helpId}
+          aria-invalid={error !== undefined}
+          className="w-full rounded-control border border-rule bg-card px-3 py-2 text-card-ink focus-visible:ring-2 focus-visible:ring-focus focus-visible:outline-none"
+          {...registerLabel(index)}
+        />
+
+        <button
+          type="button"
+          onClick={() => onRemove(index)}
+          disabled={!removable}
+          aria-label={`Remove answer ${index + 1}`}
+          className="p-1 text-muted-ink hover:text-ink disabled:opacity-40"
+        >
+          <X aria-hidden className="size-4" />
+        </button>
+      </div>
+
+      {/*
+        Always rendered, never toggled in and out. A live region that appears
+        with its message is a region the screen reader was not watching when the
+        message arrived.
+      */}
+      <p
+        id={helpId}
+        aria-live="polite"
+        className={`min-h-4 pl-8 text-xs ${error ? "text-error" : "text-muted-ink"}`}
+      >
+        {error ?? ""}
+      </p>
+    </li>
+  );
+};
+
+export const OptionInputList = ({
+  rows,
+  errors,
+  registerLabel,
+  onAdd,
+  onRemove,
+  onMove,
+}: Props) => {
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
+  );
+
+  const full = rows.length >= OPTIONS_MAX;
+
+  const handleDragEnd = ({ active, over }: DragEndEvent) => {
+    if (over === null || active.id === over.id) return;
+    const from = rows.findIndex((row) => row.id === active.id);
+    const to = rows.findIndex((row) => row.id === over.id);
+    if (from !== -1 && to !== -1) onMove(from, to);
+  };
+
+  const errorFor = (index: number): string | undefined => {
+    const options = errors?.options;
+    if (!Array.isArray(options)) return undefined;
+    const message = options[index]?.label?.message;
+    return typeof message === "string" ? message : undefined;
+  };
+
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="mb-2 text-sm text-ink">Answers</legend>
+
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        modifiers={[restrictToVerticalAxis]}
+        onDragEnd={handleDragEnd}
+      >
+        <SortableContext items={rows} strategy={verticalListSortingStrategy}>
+          <ol className="flex flex-col gap-2">
+            {rows.map((row, index) => (
+              <Row
+                key={row.id}
+                row={row}
+                index={index}
+                total={rows.length}
+                error={errorFor(index)}
+                registerLabel={registerLabel}
+                onRemove={onRemove}
+              />
+            ))}
+          </ol>
+        </SortableContext>
+      </DndContext>
+
+      <div className="flex items-center justify-between gap-3 pl-8">
+        <button
+          type="button"
+          onClick={onAdd}
+          disabled={full}
+          className="inline-flex items-center gap-1 rounded-pill border border-rule px-3 py-1 text-sm text-ink hover:bg-paper-2 disabled:opacity-40"
+        >
+          <Plus aria-hidden className="size-3.5" />
+          Add an answer
+        </button>
+
+        <p className="text-xs text-muted-ink">
+          {full
+            ? `That’s ${OPTIONS_MAX}, the most a poll can have.`
+            : `${OPTIONS_MIN} to ${OPTIONS_MAX} answers.`}
+        </p>
+      </div>
+    </fieldset>
+  );
+};
