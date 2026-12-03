@@ -199,9 +199,9 @@ describe("the hash the limiter is keyed on", () => {
   it("reaches the service as a parameter, hashed", async () => {
     /*
      * A PARAMETER rather than something the service reads from the request, so
-     * B7's load tests can hand each simulated voter its own — 500 votes sharing
-     * one is precisely what the limiter rejects, and the alternative is a
-     * test-only bypass.
+     * B7's concurrency tests can hand each simulated voter its own — 50 votes
+     * sharing one is precisely what the limiter rejects, and the alternative is
+     * a test-only bypass.
      */
     requestHeaders.set("x-real-ip", "203.0.113.7");
     await castVote({ pollId: POLL, optionId: OPTION });

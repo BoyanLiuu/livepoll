@@ -17,7 +17,15 @@ import { PrismaClient } from "@/generated/prisma/client";
  *    runs several render workers, each opening its own pool, so the real
  *    ceiling is `workers x max`. It matters more here than in a sibling app:
  *    the session pooler allows 15 clients for the WHOLE shared project, and
- *    B7's load test fires 500 concurrent votes.
+ *    B7's concurrency test fires 50 votes at once.
+ *
+ *    FIFTY PARALLEL CALLS ARE NOT FIFTY PARALLEL TRANSACTIONS, and this number
+ *    is what decides how many are. Measured 2026-12-02, 50 `pg_sleep` calls
+ *    through one client: effective parallelism 1.9 at `max: 3`, 4.9 at 8, 6.3
+ *    at 10, 7.8 at 15 — always about half to two-thirds of the pool, never
+ *    more. The default of 3 is right for the app, where several render workers
+ *    each open a pool; B7 raises it to 8 for its own run, which overlaps about
+ *    five transactions and still leaves 7 clients for the sibling apps.
  *
  * 3. IT IS CACHED ACROSS HOT RELOADS. Without the global, `next dev` leaks a
  *    pool per edit and exhausts the pooler in a few minutes of work.

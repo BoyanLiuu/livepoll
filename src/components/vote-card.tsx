@@ -31,6 +31,7 @@ import { ResultBars, ShareBar, ShareText } from "@/components/result-bars";
 import type { PollView, ServiceError, Tally } from "@/lib/schemas/poll";
 import { closeLine } from "@/lib/format";
 import { applyTap } from "@/lib/optimistic";
+import { usePollTally } from "@/lib/realtime/use-poll-tally";
 import { createSequencer } from "@/lib/sequence";
 import { shareOf, utcTimeText } from "@/lib/tally";
 
@@ -111,8 +112,16 @@ const howLine = ({
 export const VoteCard = ({ initial }: { initial: PollView }) => {
   /*
    * Seeded once from the server's render, then owned here. Not synced back from
-   * the prop with an effect: the server pass is the starting point, and a vote
-   * is the only thing that moves it until the subscription arrives at B4.
+   * the prop with an effect: the server pass is the starting point, and two
+   * things move it afterwards — this voter's own tap, and a broadcast from
+   * someone else's.
+   *
+   * THIS `useState` IS THE CACHE, and `ARCHITECTURE.md` §5 calling it "the
+   * TanStack Query cache" was aspirational: the library was never installed,
+   * because the tally is one value owned by one component with one writer per
+   * source. Adding a query client at B4 to satisfy a sentence would buy a
+   * provider, a hydration boundary and a second thing claiming this state.
+   * Recorded in `decisions.md` rather than left as a silent divergence.
    */
   const [tally, setTally] = useState<Tally>(initial.tally);
   /*
@@ -132,6 +141,21 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
   const { poll } = initial;
   const voted = tally.mySelection.length > 0;
   const busy = pending.size > 0;
+
+  /*
+   * Other people's votes. Disabled on a closed poll: nothing can change it, so
+   * a socket would hold a connection open against a shared project budget to
+   * receive nothing.
+   *
+   * The status is deliberately unrendered for now — the connection indicator
+   * is its own scope item, and a half-built one is worse than none.
+   */
+  usePollTally({
+    pollId: poll.id,
+    tally,
+    setTally,
+    enabled: poll.isOpen,
+  });
 
   const endPending = (optionId: string) =>
     setPending((current) => {

@@ -158,7 +158,7 @@ const embedAttributes = async (): Promise<
  *
  * It is a PARAMETER to the service rather than something the function reads
  * from the request, so B7's load tests can hand each simulated voter its own
- * value — 500 votes sharing one is precisely what the limiter rejects, and the
+ * value — 50 votes sharing one is precisely what the limiter rejects, and the
  * alternative is a test-only bypass, which is production code whose purpose is
  * to be switched off.
  */

@@ -349,7 +349,7 @@ export const castVote = async (args: {
   /*
    * `sha256(ip + pepper)`, derived in the action layer. A PARAMETER rather than
    * something read from the request further down, so B7's load tests can hand
-   * each simulated voter its own — 500 votes sharing one is precisely what the
+   * each simulated voter its own — 50 votes sharing one is precisely what the
    * limiter rejects, and the alternative is a test-only bypass.
    */
   ipHash: string;
