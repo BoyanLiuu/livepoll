@@ -64,9 +64,22 @@ export const usePollTally = ({
    * connection against a shared budget held open to receive nothing.
    */
   enabled?: boolean;
-}): RealtimeStatus => {
+}): { status: RealtimeStatus; viewers: number } => {
   const [channelStatus, setChannelStatus] =
     useState<RealtimeStatus>("connecting");
+
+  /*
+   * How many browsers have this poll open, from Supabase Presence on the
+   * channel that already exists — no table, no migration, no second
+   * connection.
+   *
+   * ZERO MEANS "NOT KNOWN YET", not "nobody". Presence arrives after
+   * `SUBSCRIBED`, and a count of zero is impossible once it has: this browser
+   * is always in it. So the component renders nothing until it is at least 1,
+   * rather than flashing "Only you have this open" on every page load before
+   * the real number lands.
+   */
+  const [viewers, setViewers] = useState(0);
 
   /*
    * THE BROWSER KNOWS BEFORE THE SOCKET DOES, measured rather than assumed.
@@ -188,8 +201,32 @@ export const usePollTally = ({
         });
     };
 
-    const channel = supabaseBrowser()
-      .channel(`poll:${pollId}`)
+    /*
+     * THE CHANNEL IS BOUND BEFORE ANY HANDLER IS REGISTERED, and that is not
+     * style. Both the presence handler and the subscribe callback below call
+     * `channel.presenceState()` and `channel.track()` — so with the whole thing
+     * written as one chained expression, `channel` is still in its temporal
+     * dead zone while `.subscribe()` runs. Any callback supabase-js invokes
+     * SYNCHRONOUSLY from there — a `CHANNEL_ERROR` on a socket that is already
+     * gone is the realistic one — throws `Cannot access 'channel' before
+     * initialization`, inside the effect, which costs the subscription
+     * entirely. It works whenever the join round-trips, which is why it tested
+     * clean; splitting the statement removes the hazard rather than relying on
+     * the timing.
+     */
+    const channel = supabaseBrowser().channel(`poll:${pollId}`, {
+      /*
+       * PRESENCE NEEDS NO KEY FROM US. Left to default, supabase-js generates
+       * one per channel instance — per TAB — so two tabs of the same poll count
+       * twice, which matches the copy: "have this open" is about windows, not
+       * people. Keying on the voter would be the other reading, and it is not
+       * available anyway: `voter_token` is `httpOnly` and the browser cannot
+       * read it.
+       */
+      config: { presence: {} },
+    });
+
+    channel
       .on("broadcast", { event: "tally" }, ({ payload }) => {
         /*
          * PARSED BEFORE IT IS BELIEVED. A public topic is publishable as well
@@ -240,6 +277,15 @@ export const usePollTally = ({
          */
         if (result.needsRefetch) refetch("withheld-counts");
       })
+      /*
+       * `sync` ONLY, not `join` and `leave` as well. All three fire for the
+       * same change and `presenceState()` is the full picture after any of
+       * them, so handling the other two would recount the same event twice
+       * more for nothing.
+       */
+      .on("presence", { event: "sync" }, () => {
+        setViewers(Object.keys(channel.presenceState()).length);
+      })
       .subscribe((state) => {
         console.info("[livepoll] channel", { pollId, state });
         switch (state) {
@@ -265,6 +311,17 @@ export const usePollTally = ({
              * at the same version and changes nothing on screen.
              */
             refetch("subscribed");
+            /*
+             * ANNOUNCE OURSELVES, and only after `SUBSCRIBED` — `track` before
+             * the channel has joined is dropped, which reads as presence
+             * working for everyone except the person who just arrived.
+             *
+             * An empty payload deliberately: presence can carry state, and
+             * anything put here would be published to every other viewer of a
+             * public channel. The count is the whole feature, so the count is
+             * all that travels.
+             */
+            void channel.track({});
             break;
           case "CHANNEL_ERROR":
           case "TIMED_OUT":
@@ -303,6 +360,11 @@ export const usePollTally = ({
        * double-invoke does on every mount — joins a second channel for the
        * same topic and both receive every message.
        */
+      /*
+       * `removeChannel` untracks presence as part of tearing the channel down,
+       * so there is no separate `untrack` here — and a leftover `untrack` on an
+       * already-removed channel is a rejected promise nothing awaits.
+       */
       void supabaseBrowser().removeChannel(channel);
     };
   }, [pollId, enabled, online]);
@@ -320,7 +382,16 @@ export const usePollTally = ({
    * honest word for a `SUBSCRIBED` channel with no network under it is not
    * "Live".
    */
-  if (!enabled) return "offline";
-  if (!online) return "offline";
-  return channelStatus;
+  const status: RealtimeStatus = !enabled
+    ? "offline"
+    : !online
+      ? "offline"
+      : channelStatus;
+
+  /*
+   * Viewers is reported as 0 whenever the channel is not live, so a closed poll
+   * or a dropped link does not leave a stale count on screen claiming people
+   * are watching something that stopped updating.
+   */
+  return { status, viewers: status === "live" ? viewers : 0 };
 };

@@ -31,7 +31,7 @@ vi.mock("@/lib/actions/poll", () => ({ castVote, getTally: vi.fn() }));
  * tested as pure functions in `lib/realtime/`.
  */
 vi.mock("@/lib/realtime/use-poll-tally", () => ({
-  usePollTally: () => "live",
+  usePollTally: () => ({ status: "live", viewers: 0 }),
 }));
 
 const { VoteCard } = await import("@/components/vote-card");

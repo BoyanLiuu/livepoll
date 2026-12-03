@@ -28,6 +28,7 @@
 import { useRef, useState } from "react";
 import { castVote } from "@/lib/actions/poll";
 import { ConnectionPill } from "@/components/connection-pill";
+import { PresenceCount } from "@/components/presence-count";
 import { ResultBars, ShareBar, ShareText } from "@/components/result-bars";
 import type { PollView, ServiceError, Tally } from "@/lib/schemas/poll";
 import { closeLine } from "@/lib/format";
@@ -152,7 +153,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
    * The status is deliberately unrendered for now — the connection indicator
    * is its own scope item, and a half-built one is worse than none.
    */
-  const connection = usePollTally({
+  const { status: connection, viewers } = usePollTally({
     pollId: poll.id,
     tally,
     setTally,
@@ -318,7 +319,15 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         would blame the network for a poll that simply ended. The prototype
         makes the same choice in `paintConn`.
       */}
-      <ConnectionPill state={poll.isOpen ? connection : "closed"} />
+      {/*
+        The pill and the viewer count on one row, as the prototype has them —
+        `.side__state` holds both. They answer adjacent questions: whether the
+        numbers are moving, and how many people are watching them move.
+      */}
+      <div className="flex flex-wrap items-center gap-3">
+        <ConnectionPill state={poll.isOpen ? connection : "closed"} />
+        <PresenceCount viewers={viewers} />
+      </div>
 
       {poll.isOpen ? (
         <ol

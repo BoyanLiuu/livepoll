@@ -19,6 +19,7 @@ import Link from "next/link";
 import QRCode from "react-qr-code";
 import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
+import { ManageSkeleton } from "@/components/manage-skeleton";
 import { ResultBars } from "@/components/result-bars";
 import {
   deletePoll as deletePollAction,
@@ -215,11 +216,17 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
   }, [slug]);
 
   if (state.kind === "resolving") {
+    /*
+     * The shape of what is coming, rather than a line of text that is then
+     * replaced by a panel of bars. This route cannot be server-rendered —
+     * `creator_token` is in `localStorage` — so this gap is real and is the one
+     * place in the app with a layout shift to prevent. The announcement is
+     * still here, inside the skeleton, because a skeleton says nothing to a
+     * screen reader.
+     */
     return (
       <Shell>
-        <p role="status" aria-live="polite" className="text-sm text-muted-ink">
-          Opening the manage view…
-        </p>
+        <ManageSkeleton />
       </Shell>
     );
   }
