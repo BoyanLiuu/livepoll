@@ -32,6 +32,7 @@ import type { PollView, ServiceError, Tally } from "@/lib/schemas/poll";
 import { closeLine } from "@/lib/format";
 import { applyTap } from "@/lib/optimistic";
 import { usePollTally } from "@/lib/realtime/use-poll-tally";
+import { applyVoteResponse } from "@/lib/realtime/vote-response";
 import { createSequencer } from "@/lib/sequence";
 import { shareOf, utcTimeText } from "@/lib/tally";
 
@@ -264,7 +265,15 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
       setFailure(failureTextFor(result.error));
       return;
     }
-    setTally(result.data);
+
+    /*
+     * NOT `setTally(result.data)`, which is what A7 wrote and what B4 left in
+     * place. The response is authoritative about this voter's SELECTION and
+     * about `resultsVisible`; it is not authoritative about the counts, which
+     * a broadcast may already have moved past it. `applyVoteResponse` orders
+     * the two by `version` — see the file for the race.
+     */
+    setTally((current) => applyVoteResponse(current, result.data));
   };
 
   const groupLabel = "poll-question";

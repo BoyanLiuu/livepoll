@@ -18,6 +18,7 @@ const tally = (over: Partial<Extract<Tally, { resultsVisible: true }>> = {}) =>
     respondentCount: 15,
     mySelection: [],
     lastVoteAt: null,
+    version: 1,
     resultsVisible: true,
     ...over,
   }) satisfies Tally;
@@ -34,6 +35,7 @@ const hiddenTally = (
     respondentCount: 15,
     mySelection: [],
     lastVoteAt: null,
+    version: 1,
     resultsVisible: false,
     ...over,
   }) satisfies Tally;

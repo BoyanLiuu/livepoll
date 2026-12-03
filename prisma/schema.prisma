@@ -98,6 +98,15 @@ model PollTally {
   pollId          String @id @map("poll_id") @db.Uuid
   respondentCount Int    @default(0) @map("respondent_count")
 
+  /// Bumped by `cast_vote` on every mutating path, and by nothing else.
+  ///
+  /// B5: the vote response and a broadcast both carry full count snapshots, so
+  /// without this the one that ARRIVES last wins rather than the one that IS
+  /// newer — and a response computed before another voter's commit walks the
+  /// counts backwards. Int rather than BigInt deliberately: BigInt does not
+  /// survive `JSON.stringify` and so cannot cross a Server Action boundary.
+  version         Int    @default(0)
+
   poll Poll @relation(fields: [pollId], references: [id], onDelete: Cascade)
 
   @@map("poll_tallies")

@@ -120,13 +120,13 @@ const countedOptionsFor = async (pollId: string): Promise<Option[]> =>
  * subscriber receives and the number a page renders are the same number. A
  * missing row means nobody has voted.
  */
-const respondentsFor = async (pollId: string): Promise<number> =>
-  (
-    await prisma.pollTally.findUnique({
-      where: { pollId },
-      select: { respondentCount: true },
-    })
-  )?.respondentCount ?? 0;
+const tallyRowFor = async (
+  pollId: string,
+): Promise<{ respondentCount: number; version: number }> =>
+  (await prisma.pollTally.findUnique({
+    where: { pollId },
+    select: { respondentCount: true, version: true },
+  })) ?? { respondentCount: 0, version: 0 };
 
 const selectionFor = async (
   pollId: string,
@@ -167,13 +167,23 @@ const tallyFor = async (
   },
   voterToken: string,
 ): Promise<Tally> => {
-  const [mySelection, respondentCount, lastVoteAt] = await Promise.all([
+  const [mySelection, row, lastVoteAt] = await Promise.all([
     selectionFor(poll.id, voterToken),
-    respondentsFor(poll.id),
+    tallyRowFor(poll.id),
     lastVoteAtFor(poll.id),
   ]);
 
-  const common = { respondentCount, mySelection, lastVoteAt };
+  /*
+   * `version` and `respondentCount` come from ONE row read, which is the point
+   * of reading them together: a tally whose version did not match its own
+   * counts would order the client's two writers against the wrong snapshot.
+   */
+  const common = {
+    respondentCount: row.respondentCount,
+    version: row.version,
+    mySelection,
+    lastVoteAt,
+  };
 
   /*
    * Results default to hidden so a running total cannot anchor a first vote.
@@ -392,7 +402,7 @@ export const getManageView = async (args: {
     return { ok: false, error: "forbidden" };
   }
 
-  const [options, respondentCount, lastVoteAt] = await Promise.all([
+  const [options, row, lastVoteAt] = await Promise.all([
     /*
      * `countedOptionsFor`, always. The creator always sees the counts:
      * `show_results_before_vote` exists so a running total cannot anchor a
@@ -400,13 +410,18 @@ export const getManageView = async (args: {
      * withhold a poll's results from its owner.
      */
     countedOptionsFor(poll.id),
-    respondentsFor(poll.id),
+    tallyRowFor(poll.id),
     lastVoteAtFor(poll.id),
   ]);
 
   return {
     ok: true,
-    data: { poll: publicPoll(poll), options, respondentCount, lastVoteAt },
+    data: {
+      poll: publicPoll(poll),
+      options,
+      respondentCount: row.respondentCount,
+      lastVoteAt,
+    },
   };
 };
 

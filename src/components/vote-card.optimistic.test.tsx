@@ -33,6 +33,7 @@ const visibleTally = (
     respondentCount: 15,
     mySelection: [],
     lastVoteAt: null,
+    version: 1,
     resultsVisible: true,
     ...over,
   }) satisfies Tally;
@@ -203,6 +204,7 @@ describe("a hidden tally is not revealed by a guess", () => {
       respondentCount: 15,
       mySelection: [],
       lastVoteAt: null,
+      version: 1,
       resultsVisible: false,
     };
 

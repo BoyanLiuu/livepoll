@@ -28,6 +28,12 @@ const broadcastOptionSchema = z.object({
 
 export const tallyMessageSchema = z.object({
   pollId: z.uuid(),
+  /*
+   * `poll_tallies.version`. The ordering key for everything below: a message
+   * whose version is not newer than what is on screen is discarded whole,
+   * which is what makes two writers and two triggers safe.
+   */
+  version: z.int().nonnegative(),
   respondentCount: z.int().nonnegative(),
   /*
    * NULL IS MEANINGFUL AND IS NOT "no options". It is the trigger saying "this
@@ -68,18 +74,49 @@ export const withLocalSelection = (
 ): Tally => ({ ...server, mySelection });
 
 /**
- * The result of applying a message: the next tally, and whether the numbers it
- * could not supply have to be fetched.
+ * Applies a refetched tally, or refuses it as older than the screen.
+ *
+ * THE HOLE THIS CLOSES. The refetch has its own sequencer, but that only orders
+ * refetches against EACH OTHER — it knows nothing about broadcasts. So:
+ *
+ *   1. a message at version 11 lands with no counts; a refetch goes out
+ *   2. another vote's message at version 12 lands and is applied
+ *   3. the refetch answers with the state at version 11
+ *
+ * Applying step 3 does not merely show stale counts — it sets `version` BACK to
+ * 11, so the next message at 12 is discarded as not-newer and the screen stays
+ * wrong until version 13. Refusing it is safe: if step 2's message also
+ * withheld counts it issued its own refetch, which supersedes this one anyway.
  */
-export type Applied = {
-  tally: Tally;
-  /**
-   * True only when this viewer may see counts AND the message carried none.
-   * The hook turns this into one `getTally` call; everything else is patched
-   * from the payload and costs no round trip.
-   */
-  needsRefetch: boolean;
-};
+export const applyRefetch = (
+  current: Tally,
+  server: Tally,
+  mySelection: string[],
+): Tally | null =>
+  server.version < current.version
+    ? null
+    : withLocalSelection(server, mySelection);
+
+/**
+ * The result of applying a message.
+ *
+ * A UNION, so "this message was not newer" cannot be mistaken for "here is the
+ * new tally". The caller has to read `applied` before it can reach a tally,
+ * which is the difference between discarding a stale message and quietly
+ * applying it.
+ */
+export type Applied =
+  | { applied: false; reason: "not-newer" }
+  | {
+      applied: true;
+      tally: Tally;
+      /**
+       * True only when this viewer may see counts AND the message carried
+       * none. The hook turns this into one `getTally` call; everything else is
+       * patched from the payload and costs no round trip.
+       */
+      needsRefetch: boolean;
+    };
 
 const parsedDate = (value: string | null): Date | null => {
   if (value === null) return null;
@@ -107,8 +144,27 @@ export const applyTallyMessage = (
   current: Tally,
   message: TallyMessage,
 ): Applied => {
+  /*
+   * NOT NEWER, SO NOT APPLIED. Two reasons this fires in normal operation,
+   * both by design:
+   *
+   *   - ONE VOTE SENDS TWO MESSAGES. The `options` and `poll_tallies` triggers
+   *     both fire, and since B5 deferred them to commit both carry the same
+   *     final snapshot at the same version. The second is a duplicate, and
+   *     discarding it here is cheaper than re-rendering identical bars.
+   *   - THE VOTER'S OWN RESPONSE MAY HAVE LANDED FIRST, already carrying this
+   *     version. Applying the message again would be harmless but pointless.
+   *
+   * And one that is not routine: a message held up behind a slower one, which
+   * would otherwise walk the counts backwards.
+   */
+  if (message.version <= current.version) {
+    return { applied: false, reason: "not-newer" };
+  }
+
   const common = {
     respondentCount: message.respondentCount,
+    version: message.version,
     mySelection: current.mySelection,
     lastVoteAt: parsedDate(message.lastVoteAt),
   };
@@ -121,6 +177,7 @@ export const applyTallyMessage = (
    */
   if (!current.resultsVisible) {
     return {
+      applied: true,
       tally: { ...common, resultsVisible: false, options: current.options },
       needsRefetch: false,
     };
@@ -135,6 +192,7 @@ export const applyTallyMessage = (
    */
   if (message.options === null) {
     return {
+      applied: true,
       tally: { ...common, resultsVisible: true, options: current.options },
       needsRefetch: true,
     };
@@ -150,6 +208,7 @@ export const applyTallyMessage = (
   const counts = new Map(message.options.map((o) => [o.id, o.voteCount]));
 
   return {
+    applied: true,
     tally: {
       ...common,
       resultsVisible: true,

@@ -20,9 +20,9 @@
 import { useEffect, useRef, useState } from "react";
 import { getTally } from "@/lib/actions/poll";
 import {
+  applyRefetch,
   applyTallyMessage,
   tallyMessageSchema,
-  withLocalSelection,
 } from "@/lib/realtime/tally-message";
 import type { Tally } from "@/lib/schemas/poll";
 import { createSequencer } from "@/lib/sequence";
@@ -125,13 +125,20 @@ export const usePollTally = ({
           return;
         }
 
-        const { tally: next, needsRefetch } = applyTallyMessage(
-          latest.current,
-          parsed.data,
-        );
-        apply.current(next);
+        const result = applyTallyMessage(latest.current, parsed.data);
 
-        if (!needsRefetch) return;
+        /*
+         * NOT NEWER. Routine rather than exceptional: one vote fires both
+         * triggers, so two identical messages arrive per vote and the second
+         * is a duplicate — and the voter's own response may already have
+         * carried this version. Discarded without a log, because logging the
+         * normal case is how a console stops being readable.
+         */
+        if (!result.applied) return;
+
+        apply.current(result.tally);
+
+        if (!result.needsRefetch) return;
 
         /*
          * The one path that costs a round trip: this viewer may see counts and
@@ -151,16 +158,25 @@ export const usePollTally = ({
               return;
             }
             /*
-             * COUNTS FROM THE SERVER, SELECTION FROM HERE. An earlier version
-             * applied `result.data` whole, with a comment claiming the
-             * selection would be "the same answer" — which is false precisely
-             * when it matters: a vote in flight means the server has not seen
-             * the tap yet, so its answer is the PREVIOUS selection and
-             * applying it flickers the radio back. See `withLocalSelection`.
+             * COUNTS FROM THE SERVER, SELECTION FROM HERE, and only if this
+             * answer is not older than the screen.
+             *
+             * The selection half: an earlier version applied `result.data`
+             * whole under a comment claiming the selection would be "the same
+             * answer" — false precisely when it matters, because a vote in
+             * flight means the server has not seen the tap yet.
+             *
+             * The version half: this request's own sequencer orders refetches
+             * against each other and knows nothing about broadcasts, so a
+             * refetch overtaken by a newer message would set `version`
+             * backwards and get the NEXT message discarded too.
              */
-            apply.current(
-              withLocalSelection(result.data, latest.current.mySelection),
+            const merged = applyRefetch(
+              latest.current,
+              result.data,
+              latest.current.mySelection,
             );
+            if (merged !== null) apply.current(merged);
           })
           .catch((error: unknown) => {
             // A transport failure. Logged, not surfaced: the tally on screen is

@@ -252,6 +252,21 @@ type TallyCommon = {
   mySelection: string[];
   /** Null until someone votes. Drives the "Last vote" row. */
   lastVoteAt: Date | null;
+  /**
+   * `poll_tallies.version`, bumped by `cast_vote` on every mutating path.
+   *
+   * HOW TWO WRITERS ARE ORDERED (B5). The counts on screen have two sources —
+   * this voter's own `castVote` response and a broadcast from somebody else's
+   * vote — and both are full snapshots. Last-to-ARRIVE is not the same as
+   * newest, so a response computed before another voter's commit can land
+   * after that voter's broadcast and walk the counts backwards. Monotonic, so
+   * the older payload is simply discarded.
+   *
+   * Not a timestamp: two transactions' `now()` interleave, and
+   * `max(votes.created_at)` is not monotonic at all — a move leaves it alone
+   * and a deselect can move it backwards.
+   */
+  version: number;
 };
 
 /**
