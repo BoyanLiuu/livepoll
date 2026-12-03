@@ -28,7 +28,7 @@
 import { useRef, useState } from "react";
 import { castVote } from "@/lib/actions/poll";
 import { ResultBars, ShareBar, ShareText } from "@/components/result-bars";
-import type { PollView, Tally } from "@/lib/schemas/poll";
+import type { PollView, ServiceError, Tally } from "@/lib/schemas/poll";
 import { closeLine } from "@/lib/format";
 import { applyTap } from "@/lib/optimistic";
 import { createSequencer } from "@/lib/sequence";
@@ -42,6 +42,46 @@ const GENERIC_FAILURE = "That vote didn’t send. Try again.";
  * counter, because every tap writes the same single selection.
  */
 const SINGLE_SELECTION = "the-one-selection";
+
+/**
+ * What a refused vote says.
+ *
+ * A SWITCH, not a ternary with a generic fallback. `rate-limited` arrived with
+ * B3 and the fallback swallowed it silently — typecheck was perfectly happy,
+ * and a throttled voter was told to "Try again", which is advice for the one
+ * case where retrying is the thing being refused. Listing every error means the
+ * next one added here is a compile error instead of wrong copy.
+ */
+const failureTextFor = (error: ServiceError | "invalid"): string => {
+  switch (error) {
+    case "poll-closed":
+      return "Voting has closed, so that vote wasn’t counted.";
+    case "rate-limited":
+      /*
+       * Sized above a full room sharing one address, so reaching it means
+       * something automated — or a very large room on one wifi. Either way the
+       * honest instruction is to wait, not to press again.
+       */
+      return "Too many votes from this network just now. Wait a moment.";
+    case "unknown-poll":
+      return "This poll no longer exists. It may have been deleted.";
+    case "unknown-option":
+      return "That answer is no longer on this poll. Reload the page.";
+    case "forbidden":
+    case "invalid":
+      return GENERIC_FAILURE;
+    default:
+      /*
+       * Unreachable at compile time, and not at runtime: a deployed bundle can
+       * be a version behind a service that has learned a new `ServiceError`,
+       * and without this that case returned `undefined` and rendered an EMPTY
+       * alert — a red box with nothing in it. The assignment keeps the
+       * exhaustiveness check, so adding a member is still a compile error here.
+       */
+      error satisfies never;
+      return GENERIC_FAILURE;
+  }
+};
 
 /** The design's copy, which says what to do and what happens next. */
 const howLine = ({
@@ -197,11 +237,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
 
     if (!result.ok) {
       rollBack();
-      setFailure(
-        result.error === "poll-closed"
-          ? "Voting has closed, so that vote wasn’t counted."
-          : GENERIC_FAILURE,
-      );
+      setFailure(failureTextFor(result.error));
       return;
     }
     setTally(result.data);

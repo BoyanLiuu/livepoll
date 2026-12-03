@@ -127,11 +127,19 @@ export type CreatePollResult = {
  * the Server Action boundary and have to serialize — and because each one is a
  * state the UI has to render, not an exception to swallow.
  *
- * `rate-limited` is deliberately absent until B2 adds the limiter that produces
- * it. There is no value in a case nothing can return.
+ * `rate-limited` arrived with B3, when `cast_vote` became the vote path and
+ * could return it. It was deliberately absent through Phase A — there is no
+ * value in a case nothing can produce — and adding it here is what forces every
+ * screen to decide what it says, rather than letting it fall through to a
+ * generic failure that tells a voter to retry something the limiter will refuse
+ * again.
  */
 export type ServiceError =
-  "unknown-poll" | "unknown-option" | "poll-closed" | "forbidden";
+  | "unknown-poll"
+  | "unknown-option"
+  | "poll-closed"
+  | "forbidden"
+  | "rate-limited";
 
 export type Result<T> =
   { ok: true; data: T } | { ok: false; error: ServiceError };

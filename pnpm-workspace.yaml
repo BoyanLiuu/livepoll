@@ -16,5 +16,7 @@ allowBuilds:
   # `@prisma/client` genuinely has no install script in 7.x and is not listed.
   prisma: true
   "@prisma/engines": true
+  # The test and seed runner's platform binary.
+  esbuild: true
   sharp: false
   unrs-resolver: false

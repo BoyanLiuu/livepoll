@@ -329,7 +329,14 @@ describe("two answers in flight at once", () => {
     failing.settle({ ok: false, error: "unknown-option" });
 
     await waitFor(() =>
-      expect(screen.getByRole("alert").textContent).toContain("didn’t send"),
+      /*
+       * `unknown-option` has its own words since B3 gave every `ServiceError`
+       * one. What this test is about is the rollback below, not the copy — so
+       * it asserts an alert appeared and names the error it was given.
+       */
+      expect(screen.getByRole("alert").textContent).toContain(
+        "no longer on this poll",
+      ),
     );
     expect(screen.getByRole("checkbox", { name: /Noodle bar/ })).toHaveProperty(
       "checked",

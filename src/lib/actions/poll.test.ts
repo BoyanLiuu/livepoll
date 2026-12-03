@@ -1,12 +1,19 @@
 /*
- * The action layer, which is where a request's identity is derived. These are
- * the two things the service cannot be asked about: which cookie counts as a
- * voter, and which parse failure counts as a refusal rather than bad input.
+ * The action layer: validation, the cookie, and which refusal a parse failure
+ * becomes. Not the service — that has its own suite against Postgres.
  *
- * `next/headers` is mocked because `cookies()` needs a request. The jar is a
- * real map with Next's accessor shape, not a stub returning fixed values — the
- * bug these cover lives in how an EMPTY value reads back, so a jar that cannot
- * hold one would not be a jar of anything.
+ * THE SERVICE IS MOCKED, and that is a change at B3. These tests used to run
+ * against the in-memory store, so they exercised both layers for free. With the
+ * service on Prisma that would make every one of them need the shared database
+ * to assert something which has nothing to do with it: whether `isOpen: "yes"`
+ * is rejected, or which cookie attributes an embedded vote gets. The tally
+ * assertions that genuinely belong to the service moved to
+ * `services/poll.test.ts`.
+ *
+ * `next/headers` is mocked because `cookies()` and `headers()` need a request.
+ * The jar is a real map with Next's accessor shape, not a stub returning fixed
+ * values — the bug these cover lives in how an EMPTY value reads back, so a jar
+ * that cannot hold one would not be a jar of anything.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,7 +21,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const jar = new Map<string, string>();
 /** The attributes the last `set` was given, which is what the embed changes. */
 const setWith = new Map<string, Record<string, unknown>>();
-/** Request headers, so `Sec-Fetch-Site` can be varied per test. */
+/** Request headers, so the referer and the address can be varied per test. */
 const requestHeaders = new Map<string, string>();
 
 vi.mock("next/headers", () => ({
@@ -31,169 +38,118 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-const { castVote, deletePoll, getTally, setPollOpen } =
+const service = {
+  createPoll: vi.fn(),
+  getPollView: vi.fn(),
+  getTally: vi.fn(),
+  castVote: vi.fn(),
+  getManageView: vi.fn(),
+  setPollOpen: vi.fn(),
+  deletePoll: vi.fn(),
+};
+vi.mock("@/lib/services/poll", () => service);
+
+const { castVote, deletePoll, setPollOpen } =
   await import("@/lib/actions/poll");
-const { FIXTURE_CREATOR_TOKENS, resetStore, store } =
-  await import("@/lib/services/_store");
 
-const SINGLE_OPEN = "q7Hk2mPa";
-
-const fixture = (slug: string) => {
-  for (const poll of store.polls.values()) if (poll.slug === slug) return poll;
-  throw new Error(`no fixture poll for ${slug}`);
-};
-
-const firstOptionOf = (pollId: string) => {
-  const option = [...store.options.values()]
-    .filter((candidate) => candidate.pollId === pollId)
-    .sort((a, b) => a.position - b.position)[0];
-  if (option === undefined) throw new Error("fixture poll has no options");
-  return option;
-};
+const POLL = "11111111-1111-4111-8111-111111111111";
+const OPTION = "22222222-2222-4222-8222-222222222222";
+const TOKEN = "33333333-3333-4333-8333-333333333333";
+const SLUG = "q7Hk2mPa";
 
 beforeEach(() => {
-  resetStore();
   jar.clear();
   setWith.clear();
   requestHeaders.clear();
+  for (const fn of Object.values(service)) fn.mockReset();
+  service.castVote.mockResolvedValue({ ok: true, data: null });
+  service.setPollOpen.mockResolvedValue({ ok: true, data: null });
+  service.deletePoll.mockResolvedValue({ ok: true, data: null });
+  process.env.LIVEPOLL_IP_PEPPER = "pepper-for-tests";
 });
 
 describe("the voter cookie", () => {
-  it("mints a token on a first vote and reads the same one back", async () => {
-    const poll = fixture(SINGLE_OPEN);
-    const option = firstOptionOf(poll.id);
+  it("mints a token on a first vote and hands that one to the service", async () => {
+    await castVote({ pollId: POLL, optionId: OPTION });
 
-    const vote = await castVote({ pollId: poll.id, optionId: option.id });
-    expect(vote.ok).toBe(true);
     expect(jar.get("voter_token")).toMatch(/^[0-9a-f-]{36}$/);
-
-    const tally = await getTally({ pollId: poll.id });
-    expect(tally.ok && tally.data.mySelection).toEqual([option.id]);
+    expect(service.castVote).toHaveBeenCalledWith(
+      expect.objectContaining({ voterToken: jar.get("voter_token") }),
+    );
   });
 
   it("does not let an empty cookie become an identity other browsers share", async () => {
-    const poll = fixture(SINGLE_OPEN);
-    const option = firstOptionOf(poll.id);
-
     /*
      * `Cookie: voter_token=`. `jar.get()` answers `{ value: "" }`, so a
      * presence check on the key alone would hand `""` back as this request's
-     * identity instead of minting one.
+     * identity — and every cookie-less browser would then share it, seeing a
+     * stranger's selection.
      */
     jar.set("voter_token", "");
-    const vote = await castVote({ pollId: poll.id, optionId: option.id });
-    expect(vote.ok).toBe(true);
+    await castVote({ pollId: POLL, optionId: OPTION });
+
     expect(jar.get("voter_token")).not.toBe("");
+    expect(service.castVote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        voterToken: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      }),
+    );
+  });
 
-    // A different browser, arriving with no cookie at all.
-    jar.clear();
-    const tally = await getTally({ pollId: poll.id });
-
-    /*
-     * The failure this pins: the vote above lands under `""`, every cookie-less
-     * browser reads `""`, and each is shown a stranger's selection plus a tally
-     * that `showResultsBeforeVote: false` says they have not earned.
-     */
-    expect(tally.ok && tally.data.mySelection).toEqual([]);
-    expect(tally.ok && tally.data.resultsVisible).toBe(false);
+  it("reuses a token it already holds", async () => {
+    jar.set("voter_token", "existing-token");
+    await castVote({ pollId: POLL, optionId: OPTION });
+    expect(service.castVote).toHaveBeenCalledWith(
+      expect.objectContaining({ voterToken: "existing-token" }),
+    );
   });
 });
 
 describe("a creator token that cannot be a token", () => {
   it("refuses rather than reporting bad input, so the manage view has a screen for it", async () => {
-    // The reachable case: a manage link copied one character short.
-    const truncated = FIXTURE_CREATOR_TOKENS[SINGLE_OPEN].slice(0, -1);
+    const truncated = TOKEN.slice(0, -1);
 
-    const closed = await setPollOpen({
-      slug: SINGLE_OPEN,
-      creatorToken: truncated,
-      isOpen: false,
+    expect(
+      await setPollOpen({ slug: SLUG, creatorToken: truncated, isOpen: false }),
+    ).toEqual({ ok: false, error: "forbidden" });
+    expect(await deletePoll({ slug: SLUG, creatorToken: truncated })).toEqual({
+      ok: false,
+      error: "forbidden",
     });
-    expect(closed).toEqual({ ok: false, error: "forbidden" });
 
-    const deleted = await deletePoll({
-      slug: SINGLE_OPEN,
-      creatorToken: truncated,
-    });
-    expect(deleted).toEqual({ ok: false, error: "forbidden" });
-
-    // And it is a refusal, not a silent one: the poll is still open and there.
-    expect(fixture(SINGLE_OPEN).isOpen).toBe(true);
-  });
-
-  it("answers the same way as a well-formed token that does not match", async () => {
-    const stranger = await setPollOpen({
-      slug: SINGLE_OPEN,
-      creatorToken: FIXTURE_CREATOR_TOKENS.Lm3vR8tc,
-      isOpen: false,
-    });
-    expect(stranger).toEqual({ ok: false, error: "forbidden" });
+    // And it never reached the service: a malformed token is refused here.
+    expect(service.setPollOpen).not.toHaveBeenCalled();
+    expect(service.deletePoll).not.toHaveBeenCalled();
   });
 
   it("still reports invalid when something other than the token is wrong", async () => {
     const result = await setPollOpen({
-      slug: SINGLE_OPEN,
-      creatorToken: FIXTURE_CREATOR_TOKENS[SINGLE_OPEN],
+      slug: SLUG,
+      creatorToken: TOKEN,
       // @ts-expect-error the types are erased over the wire; that is the point.
       isOpen: "yes",
     });
     expect(result.ok).toBe(false);
     expect(result.ok === false && result.error).toBe("invalid");
   });
-});
 
-describe("a tally nobody has earned sight of", () => {
-  it("carries no counts, rather than counts a renderer is asked not to show", async () => {
-    const poll = fixture(SINGLE_OPEN);
-    expect(poll.showResultsBeforeVote).toBe(false);
-
-    // No cookie: this caller has not voted.
-    const tally = await getTally({ pollId: poll.id });
-    if (!tally.ok) throw new Error("expected ok");
-    expect(tally.data.resultsVisible).toBe(false);
-
-    /*
-     * The failure this pins: `getTally` is callable by anyone holding the poll
-     * id, which the vote page hands the browser so it can vote at all. With
-     * `voteCount` in the payload beside `resultsVisible: false`, the running
-     * total the hidden-results setting exists to withhold was one call — or one
-     * look at the page source — away.
-     */
-    for (const option of tally.data.options) {
-      expect(option).not.toHaveProperty("voteCount");
-    }
-    expect(JSON.stringify(tally.data)).not.toContain("voteCount");
-  });
-
-  it("carries them once this voter has voted", async () => {
-    const poll = fixture(SINGLE_OPEN);
-    const option = firstOptionOf(poll.id);
-    await castVote({ pollId: poll.id, optionId: option.id });
-
-    const tally = await getTally({ pollId: poll.id });
-    if (!tally.ok || !tally.data.resultsVisible) {
-      throw new Error("expected a visible tally");
-    }
-    expect(tally.data.options[0]).toHaveProperty("voteCount");
+  it("passes a well-formed token through for the service to compare", async () => {
+    await setPollOpen({ slug: SLUG, creatorToken: TOKEN, isOpen: false });
+    expect(service.setPollOpen).toHaveBeenCalledWith({
+      slug: SLUG,
+      creatorToken: TOKEN,
+      isOpen: false,
+    });
   });
 });
 
 describe("the cookie an embedded reader gets", () => {
   const voteOnce = async () => {
-    const poll = fixture(SINGLE_OPEN);
-    const option = firstOptionOf(poll.id);
-    await castVote({ pollId: poll.id, optionId: option.id });
+    await castVote({ pollId: POLL, optionId: OPTION });
     return setWith.get("voter_token");
   };
 
   it("is SameSite=None and Partitioned when the vote came from the embed", async () => {
-    /*
-     * The referer a Server Action POST carries when the document that
-     * initiated it is our embed page. `Lax` is never sent by a document in a
-     * third-party frame, so minting it here would leave every embedded reader
-     * with no identity at all — no selection shown back, and a reload
-     * permitting another vote.
-     */
     requestHeaders.set("referer", "https://livepoll.example/embed/q7Hk2mPa");
 
     expect(await voteOnce()).toMatchObject({
@@ -206,13 +162,10 @@ describe("the cookie an embedded reader gets", () => {
 
   it("does it even though Sec-Fetch-Site says same-origin", async () => {
     /*
-     * THE BUG THIS PINS, and the reason the first attempt shipped broken.
-     * `Sec-Fetch-Site` compares the INITIATOR'S origin with the target's, not
-     * the ancestor chain — and the embed document is served from our own
-     * origin, so a vote from inside a frame on someone's blog is
-     * `same-origin`, exactly like a vote from our own page. Keying on it left
-     * the embed branch unreachable on the only path that needed it, and a test
-     * that set that header by hand passed anyway.
+     * THE BUG THIS PINS. `Sec-Fetch-Site` compares the INITIATOR'S origin with
+     * the target's, not the ancestor chain — and the embed document is served
+     * from our own origin, so a vote from inside a frame on someone's blog is
+     * `same-origin`, exactly like a vote from our own page.
      */
     requestHeaders.set("sec-fetch-site", "same-origin");
     requestHeaders.set("referer", "https://livepoll.example/embed/q7Hk2mPa");
@@ -233,16 +186,28 @@ describe("the cookie an embedded reader gets", () => {
   });
 
   it("falls back to Lax with no referer, or an unparseable one", async () => {
-    /*
-     * The safe way to be wrong. Losing the referer costs an embed reader their
-     * identity; the other default would make every first-party cookie
-     * cross-site for everyone.
-     */
     expect(await voteOnce()).toMatchObject({ sameSite: "lax" });
 
     jar.clear();
     setWith.clear();
     requestHeaders.set("referer", "not-a-url");
     expect(await voteOnce()).toMatchObject({ sameSite: "lax" });
+  });
+});
+
+describe("the hash the limiter is keyed on", () => {
+  it("reaches the service as a parameter, hashed", async () => {
+    /*
+     * A PARAMETER rather than something the service reads from the request, so
+     * B7's load tests can hand each simulated voter its own — 500 votes sharing
+     * one is precisely what the limiter rejects, and the alternative is a
+     * test-only bypass.
+     */
+    requestHeaders.set("x-real-ip", "203.0.113.7");
+    await castVote({ pollId: POLL, optionId: OPTION });
+
+    const call = service.castVote.mock.calls[0]?.[0] as { ipHash: string };
+    expect(call.ipHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(call.ipHash).not.toContain("203.0.113.7");
   });
 });
