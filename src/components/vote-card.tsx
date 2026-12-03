@@ -27,6 +27,7 @@
 
 import { useRef, useState } from "react";
 import { castVote } from "@/lib/actions/poll";
+import { ConnectionPill } from "@/components/connection-pill";
 import { ResultBars, ShareBar, ShareText } from "@/components/result-bars";
 import type { PollView, ServiceError, Tally } from "@/lib/schemas/poll";
 import { closeLine } from "@/lib/format";
@@ -151,7 +152,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
    * The status is deliberately unrendered for now — the connection indicator
    * is its own scope item, and a half-built one is worse than none.
    */
-  usePollTally({
+  const connection = usePollTally({
     pollId: poll.id,
     tally,
     setTally,
@@ -310,6 +311,14 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
           voted,
         })}
       </p>
+
+      {/*
+        CLOSED BEATS EVERY CONNECTION STATE. A closed poll holds no
+        subscription, so the hook reports `offline` — and showing "Offline"
+        would blame the network for a poll that simply ended. The prototype
+        makes the same choice in `paintConn`.
+      */}
+      <ConnectionPill state={poll.isOpen ? connection : "closed"} />
 
       {poll.isOpen ? (
         <ol

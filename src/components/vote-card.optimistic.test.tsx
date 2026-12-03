@@ -16,7 +16,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PollView, Tally } from "@/lib/schemas/poll";
 
 const castVote = vi.fn();
-vi.mock("@/lib/actions/poll", () => ({ castVote }));
+vi.mock("@/lib/actions/poll", () => ({ castVote, getTally: vi.fn() }));
+
+/*
+ * THE SUBSCRIPTION IS MOCKED, and that is a change at B6. `VoteCard` now calls
+ * `usePollTally`, which opens a WebSocket through `supabaseBrowser()` — so
+ * without this every test here would need the Supabase env vars set and would
+ * fail on `window.addEventListener` realm mismatches for the `online` store,
+ * in order to assert something about optimistic updates that has nothing to do
+ * with any of it.
+ *
+ * Returning "live" keeps the connection pill in its quiet state, so these
+ * tests see the card the way the design shows it. The hook's own rules are
+ * tested as pure functions in `lib/realtime/`.
+ */
+vi.mock("@/lib/realtime/use-poll-tally", () => ({
+  usePollTally: () => "live",
+}));
 
 const { VoteCard } = await import("@/components/vote-card");
 

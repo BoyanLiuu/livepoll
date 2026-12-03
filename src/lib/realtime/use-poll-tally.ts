@@ -17,7 +17,7 @@
  * indicator have it, and so the gap is visible rather than forgotten.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getTally } from "@/lib/actions/poll";
 import {
   applyRefetch,
@@ -32,6 +32,22 @@ import { supabaseBrowser } from "@/lib/supabase/client";
 export type RealtimeStatus = "connecting" | "live" | "reconnecting" | "offline";
 
 const REFETCH_KEY = "tally-refetch";
+
+/*
+ * `navigator.onLine` as an external store. Module scope, so the subscribe
+ * function is referentially stable — passing a fresh closure would make
+ * `useSyncExternalStore` resubscribe on every render.
+ */
+const subscribeToOnline = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+
+const isOnline = () => window.navigator.onLine;
 
 export const usePollTally = ({
   pollId,
@@ -51,6 +67,23 @@ export const usePollTally = ({
 }): RealtimeStatus => {
   const [channelStatus, setChannelStatus] =
     useState<RealtimeStatus>("connecting");
+
+  /*
+   * THE BROWSER KNOWS BEFORE THE SOCKET DOES, measured rather than assumed.
+   * Dropping the link for eight seconds produced no channel state change at
+   * all — supabase-js heartbeats about every thirty — so the pill read "Live"
+   * through an outage and nothing refetched when it came back. `online` and
+   * `offline` fire immediately and cost nothing, and the approved prototype
+   * reads `navigator.onLine` for exactly this reason.
+   *
+   * `useSyncExternalStore` rather than state plus an effect: `navigator.onLine`
+   * IS an external store, and reading it into state in an effect is both the
+   * long way round and a `set-state-in-effect` lint error. The third argument
+   * is the server snapshot — this component renders on the server, where there
+   * is no navigator, and `true` is the only answer that does not flash the
+   * wrong state into the pill on every page load.
+   */
+  const online = useSyncExternalStore(subscribeToOnline, isOnline, () => true);
 
   /*
    * REFS, NOT DEPENDENCIES, and this is the whole reason the hook takes the
@@ -92,6 +125,68 @@ export const usePollTally = ({
      * below says once instead of storing.
      */
     if (!enabled) return;
+
+    /*
+     * ONE REFETCH, TWO CALLERS: a message that withheld counts, and every
+     * `SUBSCRIBED`. They want identical behaviour — ask the server, keep the
+     * local selection, refuse an answer older than the screen — and writing it
+     * twice is how the second copy drifts.
+     *
+     * `reason` is for the log only: the difference between "the poll hides its
+     * results" and "the link came back" matters when reading a console after a
+     * demo and nowhere else.
+     */
+    const refetch = (reason: "withheld-counts" | "subscribed") => {
+      const issued = sequencer.current.issue(REFETCH_KEY);
+
+      void getTally({ pollId })
+        .then((result) => {
+          if (!sequencer.current.isCurrent(REFETCH_KEY, issued)) return;
+          if (!result.ok) {
+            console.warn("[livepoll] tally refetch refused", {
+              pollId,
+              reason,
+              error: result.error,
+            });
+            return;
+          }
+
+          /*
+           * COUNTS FROM THE SERVER, SELECTION FROM HERE, and only if this
+           * answer is not older than the screen.
+           *
+           * The selection half: an earlier version applied `result.data` whole
+           * under a comment claiming the selection would be "the same answer"
+           * — false precisely when it matters, because a vote in flight means
+           * the server has not seen the tap yet.
+           *
+           * The version half: this request's own sequencer orders refetches
+           * against each other and knows nothing about broadcasts, so a
+           * refetch overtaken by a newer message would set `version` backwards
+           * and get the NEXT message discarded too.
+           */
+          const merged = applyRefetch(
+            latest.current,
+            result.data,
+            latest.current.mySelection,
+          );
+          if (merged !== null) apply.current(merged);
+        })
+        .catch((error: unknown) => {
+          /*
+           * A transport failure — on a `subscribed` refetch the likely case
+           * rather than the unlikely one, since the link just came back and
+           * may go again. Logged and dropped: the next `SUBSCRIBED` refetches,
+           * and an alert about a stale tally during network trouble is noise
+           * exactly when the screen is least useful.
+           */
+          console.warn("[livepoll] tally refetch failed", {
+            pollId,
+            reason,
+            error,
+          });
+        });
+    };
 
     const channel = supabaseBrowser()
       .channel(`poll:${pollId}`)
@@ -138,58 +233,38 @@ export const usePollTally = ({
 
         apply.current(result.tally);
 
-        if (!result.needsRefetch) return;
-
         /*
-         * The one path that costs a round trip: this viewer may see counts and
-         * the message deliberately carried none, because the poll hides its
-         * results and the topic is public. `getTally` decides again, on the
-         * server, that they have earned them.
+         * The one message path that costs a round trip: this viewer may see
+         * counts and the message deliberately carried none, because the poll
+         * hides its results and the topic is public.
          */
-        const issued = sequencer.current.issue(REFETCH_KEY);
-        void getTally({ pollId })
-          .then((result) => {
-            if (!sequencer.current.isCurrent(REFETCH_KEY, issued)) return;
-            if (!result.ok) {
-              console.warn("[livepoll] tally refetch refused", {
-                pollId,
-                error: result.error,
-              });
-              return;
-            }
-            /*
-             * COUNTS FROM THE SERVER, SELECTION FROM HERE, and only if this
-             * answer is not older than the screen.
-             *
-             * The selection half: an earlier version applied `result.data`
-             * whole under a comment claiming the selection would be "the same
-             * answer" — false precisely when it matters, because a vote in
-             * flight means the server has not seen the tap yet.
-             *
-             * The version half: this request's own sequencer orders refetches
-             * against each other and knows nothing about broadcasts, so a
-             * refetch overtaken by a newer message would set `version`
-             * backwards and get the NEXT message discarded too.
-             */
-            const merged = applyRefetch(
-              latest.current,
-              result.data,
-              latest.current.mySelection,
-            );
-            if (merged !== null) apply.current(merged);
-          })
-          .catch((error: unknown) => {
-            // A transport failure. Logged, not surfaced: the tally on screen is
-            // merely a moment stale, and an alert about it would be noise
-            // during exactly the network trouble B6 handles properly.
-            console.warn("[livepoll] tally refetch failed", { pollId, error });
-          });
+        if (result.needsRefetch) refetch("withheld-counts");
       })
       .subscribe((state) => {
         console.info("[livepoll] channel", { pollId, state });
         switch (state) {
           case "SUBSCRIBED":
             setChannelStatus("live");
+            /*
+             * B6: REFETCH TRUTH, DO NOT REPLAY WHAT WAS MISSED.
+             *
+             * A subscription delivers nothing from before it existed and there
+             * is no log to catch up on, so the only way back to correct is to
+             * ask. §6: recover with 0 votes lost and 0 counted twice, by
+             * refetching rather than replaying.
+             *
+             * ON EVERY `SUBSCRIBED`, INCLUDING THE FIRST, and that is not
+             * waste. The page was server-rendered at T0 and the channel goes
+             * live at T1; a vote in between is missed by both — the render was
+             * too early to see it and the subscription too late. The initial
+             * subscribe has exactly the hole a reconnect has, so it gets the
+             * same answer.
+             *
+             * The cost is one `getTally` per page load, which the version
+             * ordering makes cheap to absorb: if nothing moved it comes back
+             * at the same version and changes nothing on screen.
+             */
+            refetch("subscribed");
             break;
           case "CHANNEL_ERROR":
           case "TIMED_OUT":
@@ -203,6 +278,24 @@ export const usePollTally = ({
         }
       });
 
+    /*
+     * `online` IS IN THIS EFFECT'S DEPENDENCIES, and that is the whole
+     * recovery mechanism. Coming back online tears the channel down and
+     * rejoins, which produces a fresh `SUBSCRIBED` — and `SUBSCRIBED`
+     * refetches. The rejoin is therefore deterministic rather than waiting on
+     * supabase-js to notice: a measured eight-second drop produced no channel
+     * event at all, so a voter who lost wifi in a lift would otherwise come
+     * back to a tally frozen at whatever it said when they went in, under a
+     * pill still claiming "Live".
+     *
+     * AN EARLIER VERSION ALSO REFETCHED HERE, on `online` being true. It made
+     * recovery fractionally faster and cost a wasted round trip on every page
+     * load — measured at three POSTs per load against one — for a case that
+     * cannot arise on a first mount, since nothing has dropped yet. Removed:
+     * one refetch per subscribe is what the step specifies, and the rejoin is
+     * what makes that enough.
+     */
+
     return () => {
       /*
        * `removeChannel`, not `unsubscribe`. The latter leaves the channel
@@ -212,11 +305,22 @@ export const usePollTally = ({
        */
       void supabaseBrowser().removeChannel(channel);
     };
-  }, [pollId, enabled]);
+  }, [pollId, enabled, online]);
 
   /*
-   * DERIVED, so a poll that closes mid-session reports `offline` immediately
-   * rather than keeping whatever the channel last said on its way down.
+   * DERIVED, in priority order.
+   *
+   * A closed poll holds no channel, so it reports `offline` rather than
+   * keeping whatever the channel last said on its way down — the card turns
+   * that into "Closed", because blaming the network for a poll that ended
+   * would be a lie.
+   *
+   * THE BROWSER'S OPINION OUTRANKS THE CHANNEL'S. If the browser says it is
+   * offline then it is, whatever the socket has not noticed yet — and the
+   * honest word for a `SUBSCRIBED` channel with no network under it is not
+   * "Live".
    */
-  return enabled ? channelStatus : "offline";
+  if (!enabled) return "offline";
+  if (!online) return "offline";
+  return channelStatus;
 };
