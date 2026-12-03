@@ -18,6 +18,7 @@
 
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { EmbedHeight } from "@/components/embed-height";
 import { VoteCard } from "@/components/vote-card";
 import { getPollView } from "@/lib/services/poll";
 import { readVoterToken } from "@/lib/voter";
@@ -63,9 +64,23 @@ export default async function EmbedPage({
 
   if (view === null) notFound();
 
+  /*
+   * THE `<main>` BELOW IS WHAT AUTO-HEIGHT MEASURES, and `EmbedHeight` finds it
+   * as its own `parentElement` rather than by a selector or a marker attribute.
+   * The choice is load-bearing — this box is content-driven, where
+   * `documentElement.scrollHeight` tracks the frame's own height and so can
+   * only ever grow — and `embed-height.tsx` records both the measurement that
+   * proved it and why a shared constant could not be used to name it.
+   */
   return (
     <main className="flex flex-col gap-3 p-3">
       <VoteCard initial={view} />
+      {/*
+        Measures this document and posts its height to the host. Inert unless
+        the publisher also included `embed.js`, which is what makes auto-height
+        opt-in without the embed needing to know whether they did.
+      */}
+      <EmbedHeight />
     </main>
   );
 }

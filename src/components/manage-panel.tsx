@@ -86,6 +86,27 @@ const escapeAttribute = (value: string): string =>
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;");
 
+/**
+ * The frame's starting height, derived from the option count.
+ *
+ * A FIXED 420 WAS WRONG FOR BOTH ENDS of the range: a two-answer poll kept a
+ * third of the frame empty, and a ten-answer one scrolled from the moment it
+ * loaded — the exact complaint auto-height exists to fix, present even for
+ * publishers who opt into it, because this is the height before the first
+ * message arrives.
+ *
+ * It matters MOST for the publisher who does not include the script, since for
+ * them this number is the final answer.
+ *
+ * THE CONSTANTS ARE MEASURED, and my first guess was short by 50-100px. The
+ * live embed reports 391px for a two-answer poll and 597px for a five-answer
+ * one — about 69px per answer on a ~254px base, where the guessed `240 + 52n`
+ * would have left both of them scrolling. Rounded UP to 70 and 260 on purpose:
+ * too tall is a margin the host can live with, too short is a scrollbar they
+ * complain about.
+ */
+const embedHeightFor = (optionCount: number): number => 260 + optionCount * 70;
+
 /** A settings row: the label, and the value the creator chose when they made it. */
 const SettingRow = ({ label, value }: { label: string; value: string }) => (
   <div className="flex justify-between gap-4 border-b border-rule py-2 last:border-b-0">
@@ -290,7 +311,20 @@ export const ManagePanel = ({ slug }: { slug: string }) => {
   const { poll } = view;
   const pollUrl = `${origin}/p/${poll.slug}`;
   const manageUrl = `${pollUrl}/manage?key=${token}`;
-  const embedSnippet = `<iframe src="${origin}/embed/${poll.slug}" width="100%" height="420" style="border:0" title="${escapeAttribute(poll.question)}"></iframe>`;
+  /*
+   * No `frameborder`, no `scrolling` — both obsolete, and `scrolling="no"`
+   * would turn the fallback for a too-short frame from "scroll" into "clip".
+   * The `style` carries the border instead, as the plan specifies.
+   */
+  const embedFrame = `<iframe src="${origin}/embed/${poll.slug}" width="100%" height="${embedHeightFor(view.options.length)}" style="border:0" title="${escapeAttribute(poll.question)}"></iframe>`;
+  /*
+   * The optional second line. Offered as ONE snippet rather than two copy
+   * buttons: a publisher who copies the frame and misses the script gets a
+   * working poll that scrolls, which is the designed fallback — but a
+   * publisher who wanted auto-height and did not notice there was a second
+   * thing to copy just thinks it is broken.
+   */
+  const embedSnippet = `${embedFrame}\n<script src="${origin}/embed.js" async></script>`;
 
   const toggleOpen = async () => {
     setActionError(null);
