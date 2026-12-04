@@ -13,6 +13,7 @@
  * out of step.
  */
 
+import { BrandMark } from "@/components/brand-mark";
 import { Extras } from "@/components/extras";
 import { PollForm } from "@/components/poll-form";
 import { SamplePoll } from "@/components/sample-poll";
@@ -51,15 +52,25 @@ export default function Home() {
       </a>
 
       <header className="mx-auto flex w-full max-w-6xl items-center px-6 py-6">
-        <p className="flex items-baseline gap-3">
-          {/* The mark is the result bars, which is why it survives the rename. */}
-          <span aria-hidden className="flex w-7 flex-col gap-[3px]">
-            <span className="h-[3px] w-full rounded-pill bg-accent" />
-            <span className="h-[3px] w-2/3 rounded-pill bg-accent" />
-            <span className="h-[3px] w-1/3 rounded-pill bg-accent" />
-          </span>
+        {/*
+          `items-center`, NOT `items-baseline`, with `leading-none` on the word
+          so centring means what it looks like.
+
+          The mark has no text in it, and a text-less flex child's baseline IS
+          its bottom edge — so the bars hung off the wordmark's baseline and sat
+          visibly low against it, which is what was reported.
+          `hallmark/app.css`'s `.wordmark` is `align-items: center` with
+          `line-height: 1`; this is that, and the old version was the divergence.
+        */}
+        <p className="flex items-center gap-3">
+          {/*
+            The mark is the result bars, which is why it survives the rename.
+            Drawn from the one shared geometry so the browser tab matches — see
+            `brand-mark.tsx`.
+          */}
+          <BrandMark className="size-7 shrink-0 text-accent" />
           <span
-            className="font-display text-2xl text-ink"
+            className="font-display text-2xl leading-none text-ink"
             style={{
               fontWeight: "var(--display-weight)",
               letterSpacing: "var(--tracking-display)",
