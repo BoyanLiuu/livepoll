@@ -40,6 +40,20 @@ import { shareOf, type Share } from "@/lib/tally";
  * but can never reveal a tally that was hidden when it was made.
  */
 
+/**
+ * `og:image:alt`, which was missing and is the one accessibility gap this file
+ * had. A poll shared into Slack is an image with no text alternative, so a
+ * screen-reader user was told nothing at all about it — inconsistent with a
+ * project where §10 goes to the trouble of announcing vote state and not tally
+ * changes.
+ *
+ * GENERIC, because it has to be: Next accepts `alt` only as a static export,
+ * so it cannot name the question. It describes the KIND of image, which is what
+ * a reader needs to decide whether to follow the link — the question itself is
+ * already the `og:title` beside it.
+ */
+export const alt = "A Livepoll poll, with its answers and current results";
+
 /** The size every unfurl expects. Smaller gets upscaled; larger is wasted. */
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
