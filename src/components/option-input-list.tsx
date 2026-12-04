@@ -8,6 +8,7 @@
  * all, so the keyboard path is part of the capability rather than a courtesy.
  */
 
+import { useId } from "react";
 import {
   DndContext,
   KeyboardSensor,
@@ -168,6 +169,28 @@ export const OptionInputList = ({
   onRemove,
   onMove,
 }: Props) => {
+  /*
+   * A STABLE ID FOR `DndContext`, which fixes a hydration mismatch that had
+   * been here since dnd-kit arrived at A-phase and only ever showed in dev:
+   *
+   *   - aria-describedby="DndDescribedBy-1"   (server)
+   *   + aria-describedby="DndDescribedBy-0"   (client)
+   *
+   * Given no `id`, dnd-kit names its screen-reader description element from a
+   * MODULE-LEVEL COUNTER. On the server that module is shared across every
+   * render the process handles, so the number keeps climbing; in the browser it
+   * starts again at zero. The two never agree, and React says it will not patch
+   * the difference up — so the attribute that points a screen reader at the
+   * drag instructions can be left pointing at an element that does not exist.
+   * Dev-only as a WARNING, not dev-only as a defect.
+   *
+   * `useId` is the fix rather than a hand-written constant because it is stable
+   * across server and client by design, and stays unique if a second list is
+   * ever rendered on one page — a constant would collide and reintroduce the
+   * same broken reference from the other direction.
+   */
+  const dndId = useId();
+
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, {
@@ -196,6 +219,7 @@ export const OptionInputList = ({
       <legend className="mb-2 text-sm text-card-ink">Answers</legend>
 
       <DndContext
+        id={dndId}
         sensors={sensors}
         collisionDetection={closestCenter}
         modifiers={[restrictToVerticalAxis]}
