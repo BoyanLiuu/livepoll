@@ -41,6 +41,16 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "test-results/**",
+    /*
+     * VENDORED, NOT AUTHORED. `src/components/ui/` is whatever
+     * `pnpm dlx shadcn@latest add` wrote, and it uses `function` declarations
+     * where this project's `prefer-arrow-functions` rule wants arrows.
+     * Rewriting it would be fighting the generator — the next `add` undoes the
+     * edit — and the rule exists for code we maintain. Anything in here that
+     * stops being generated and starts being ours should move out of this
+     * directory rather than get an exception.
+     */
+    "src/components/ui/**",
   ]),
 ]);
 

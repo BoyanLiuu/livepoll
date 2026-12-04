@@ -303,8 +303,16 @@ describe("the status line and the alert do not contradict each other", () => {
       },
     });
 
-    render(<VoteCard initial={view()} />);
-    await user.click(screen.getByRole("radio", { name: /Noodle bar/ }));
+    /*
+     * PICK-ANY, and that is a change of 4 December 2026 rather than a detail.
+     * This used to vote twice on a single-answer poll, which moved the vote —
+     * and a cast vote can no longer be moved, so the second click is now
+     * refused and never reaches the action. On a pick-any poll adding a second
+     * answer is still allowed, so the situation the assertion is about — one
+     * vote recorded, the next one failing — is reachable again.
+     */
+    render(<VoteCard initial={view({ poll: { allowMultiple: true } })} />);
+    await user.click(screen.getByRole("checkbox", { name: /Noodle bar/ }));
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toBe("Vote recorded."),
     );
@@ -312,7 +320,7 @@ describe("the status line and the alert do not contradict each other", () => {
     // Now a second vote fails. The first one is still recorded, but saying so
     // beside "that vote didn't send" is two answers to one question.
     castVote.mockRejectedValue(new Error("network"));
-    await user.click(screen.getByRole("radio", { name: /Taco truck/ }));
+    await user.click(screen.getByRole("checkbox", { name: /Taco truck/ }));
 
     await waitFor(() =>
       expect(screen.getByRole("alert").textContent).toContain("didn’t send"),

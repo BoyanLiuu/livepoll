@@ -100,7 +100,24 @@ const howLine = ({
   voted: boolean;
 }): string => {
   if (!isOpen) return "Voting has closed. These are the final numbers.";
-  if (voted) return "Your vote is in. The numbers move as other people vote.";
+
+  /*
+   * TWO VOTED LINES, because the rule of 4 December 2026 differs by poll type
+   * and the old single line was wrong for both halves of it.
+   *
+   * It read "Your vote is in. The numbers move as other people vote." — which
+   * on a pick-any poll stopped inviting the picks that are still allowed, and
+   * on a single-answer poll said nothing about the vote now being final. A
+   * voter who discovers they cannot change their mind by trying has been told
+   * too late.
+   */
+  if (voted && allowMultiple) {
+    return "Your vote is in. You can add another answer, but not take one back.";
+  }
+  if (voted) {
+    return "Your vote is in, and it can’t be changed. The numbers move as other people vote.";
+  }
+
   /*
    * The prototype says "Pick as many as you like, then send them." — written
    * when multi-answer polls had a Send button. They commit per tap now, so the
@@ -146,6 +163,59 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
   const busy = pending.size > 0;
 
   /*
+   * A VOTE CANNOT BE TAKEN BACK OR MOVED, decided 4 December 2026. UI-level by
+   * choice: `cast_vote` still implements the deselect and the move, so B7's
+   * second concurrency assertion — that 50 parallel CHANGES leave the total
+   * untouched — still tests something the database really does. The honest
+   * limit of that: this is a promise the screen keeps, not a rule the server
+   * enforces, so a crafted Server Action call could still change a vote.
+   *
+   * TWO RULES, AND THE SECOND IS WHERE THE JUDGEMENT IS:
+   *
+   *   An answer already chosen is locked. That is the deselect, gone.
+   *
+   *   On a SINGLE-ANSWER poll, having voted locks every answer — tapping a
+   *   different one would be a move.
+   *
+   *   On a PICK-ANY poll, the answers NOT chosen stay open, so more can still
+   *   be added. Locking the whole ballot on the first tap would make "Pick as
+   *   many as you like." a lie, and that instruction is the poll's own setting
+   *   speaking. So selections here are additive: you may add, never remove.
+   */
+  const isLocked = (optionId: string): boolean =>
+    tally.mySelection.includes(optionId) ||
+    /*
+     * `pending.size` as well as `voted`, and A7 removed exactly this gate for
+     * good reasons that no longer apply. It refused a second tap while one was
+     * in flight, which was wrong when the point was rapid toggling; with
+     * toggling gone, a single-answer poll can only ever have one request, so
+     * the gate is now what the rule means rather than something fighting it.
+     *
+     * It also narrows the one hole in the lock: two clicks inside a single
+     * frame both read the same `tally` from their render's closure, so both can
+     * pass the `voted` check. A7's per-option sequencer is still behind this to
+     * drop whichever reply is superseded — its original scenario is gone, but
+     * an accidental double-tap is not.
+     */
+    (!poll.allowMultiple && (voted || pending.size > 0));
+
+  /*
+   * THE BALLOT STAYS ON SCREEN, LOCKED — it is not replaced by `ResultBars`.
+   *
+   * Replacing it was the first attempt and it was wrong twice over. `voted`
+   * comes from the OPTIMISTIC tally, so a tap swapped the card before the
+   * server had answered — and on a results-hidden poll `resultsVisible` is
+   * still false at that moment, so the card fell through to its closed-poll
+   * empty state and read "Voting closed before anyone answered." on a poll that
+   * was open and had just been voted in.
+   *
+   * Keeping the rows is also the better design, independently: they already
+   * carry the count, the percentage and the bar, and they mark which answer is
+   * yours. A locked row says "this is your answer and it is settled"; a
+   * separate results list says only "here are the numbers".
+   */
+
+  /*
    * Other people's votes. Disabled on a closed poll: nothing can change it, so
    * a socket would hold a connection open against a shared project budget to
    * receive nothing.
@@ -176,6 +246,13 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
      * is the exact case the sequence numbers below exist to survive.
      */
     if (!poll.isOpen) return;
+    /*
+     * Cheap and first. The inputs are controlled, so a tap that gets here and
+     * returns leaves the checkbox exactly as it was — no visual toggle that
+     * then snaps back, which is what `disabled` would avoid at the cost of
+     * moving focus off the control the person just used.
+     */
+    if (isLocked(optionId)) return;
     setFailure(null);
     setPending((current) => new Set(current).add(optionId));
 
@@ -354,6 +431,7 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
         >
           {rows.map(({ option, voteCount, share }) => {
             const mine = tally.mySelection.includes(option.id);
+            const locked = isLocked(option.id);
 
             return (
               /*
@@ -368,9 +446,11 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
                 role={poll.allowMultiple ? undefined : "none"}
               >
                 <label
-                  className={`flex cursor-pointer flex-col gap-1 rounded-control border border-card-rule px-3 py-2 hover:bg-card-2 ${
-                    mine ? "border-accent-2 bg-accent/10" : ""
-                  } ${pending.has(option.id) ? "opacity-60" : ""}`}
+                  className={`flex flex-col gap-1 rounded-control border border-card-rule px-3 py-2 ${
+                    locked ? "cursor-default" : "cursor-pointer hover:bg-card-2"
+                  } ${mine ? "border-accent-2 bg-accent/10" : ""} ${
+                    pending.has(option.id) ? "opacity-60" : ""
+                  }`}
                 >
                   <div className="flex items-center gap-3">
                     <input
@@ -379,6 +459,23 @@ export const VoteCard = ({ initial }: { initial: PollView }) => {
                       value={option.id}
                       checked={mine}
                       onChange={() => void tap(option.id)}
+                      /*
+                       * `aria-disabled` ON THE INPUT, not on the label, and the
+                       * first version had it on the label — where assistive
+                       * technology never reads it, because it announces the
+                       * CONTROL's state. The lock was invisible to a screen
+                       * reader while being obvious on screen.
+                       *
+                       * And `aria-disabled`, never `disabled`: a disabled
+                       * control leaves the tab order, which on a locked
+                       * pick-any poll would make the chosen answers — the ones
+                       * carrying this voter's own result — unreachable by
+                       * keyboard. This says "nothing to do here" without
+                       * taking it away. Verified that arrow keys inside a
+                       * locked radiogroup move focus without moving the
+                       * selection.
+                       */
+                      aria-disabled={locked || undefined}
                       className="size-4 accent-accent-2"
                     />
                     <span className="flex-1 text-sm">{option.label}</span>

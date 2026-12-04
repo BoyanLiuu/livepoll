@@ -143,66 +143,134 @@ describe("a failure puts the selection back", () => {
    */
 });
 
-describe("a superseded response is ignored", () => {
-  it("settles on the last tap when an older reply lands after a newer one", async () => {
-    const user = userEvent.setup();
-    const first = deferred<unknown>();
-    const second = deferred<unknown>();
-    castVote
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
+/*
+ * REMOVED 4 December 2026, with the capability they tested.
+ *
+ * Two tests lived here — "settles on the last tap when an older reply lands
+ * after a newer one" and "does not roll back on a stale failure either". Both
+ * worked by selecting an answer and then DESELECTING it, so that two requests
+ * shared one sequencing key and one could supersede the other.
+ *
+ * A cast vote can no longer be taken back or moved, so no two requests reached
+ * through this card can ever share a key: an answer already chosen is locked,
+ * and a single-answer poll locks entirely once voted. The scenario is not
+ * merely untested now, it is unreachable.
+ *
+ * WHAT STILL COVERS THE MECHANISM: `sequence.test.ts` tests the sequencer
+ * directly, which is the right level for it — the remaining way to produce two
+ * requests on one key is two clicks inside a single frame, and a test driving
+ * the rendered control cannot produce that. Writing one that appeared to would
+ * be a test asserting its own setup, which this project has deleted twice
+ * before.
+ */
 
-    // Pick-any, so both taps hit the SAME option: select, then deselect.
-    render(<VoteCard initial={view(visibleTally(), true)} />);
-    const box = () => screen.getByRole("checkbox", { name: /Noodle bar/ });
-
-    await user.click(box());
-    expect(box()).toHaveProperty("checked", true);
-    await user.click(box());
-    expect(box()).toHaveProperty("checked", false);
-
+describe("a cast vote cannot be taken back or moved", () => {
+  it("refuses a tap on the answer already chosen", async () => {
     /*
-     * The newer reply lands FIRST, then the older one. Applied in arrival
-     * order, the stale "you selected it" would reinstate a selection the voter
-     * had already taken back.
+     * THE RULE, on a pick-any poll where a second tap used to deselect. The
+     * action must not be called at all — not called and then ignored, because
+     * a request that reaches the server is a vote the server may act on, and
+     * `cast_vote` still implements the deselect it would be asking for.
      */
-    second.settle({
-      ok: true,
-      data: visibleTally({ mySelection: [], respondentCount: 15 }),
-    });
-    await waitFor(() => expect(box()).toHaveProperty("checked", false));
-
-    first.settle({
+    const user = userEvent.setup();
+    castVote.mockResolvedValue({
       ok: true,
       data: visibleTally({ mySelection: ["o-1"], respondentCount: 16 }),
     });
 
-    // Still deselected: the superseded reply was dropped, not applied.
-    await waitFor(() => expect(box()).toHaveProperty("checked", false));
-    expect(screen.queryByText("16 people")).toBeNull();
-  });
-
-  it("does not roll back on a stale failure either", async () => {
-    const user = userEvent.setup();
-    const first = deferred<unknown>();
-    const second = deferred<unknown>();
-    castVote
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-
     render(<VoteCard initial={view(visibleTally(), true)} />);
     const box = () => screen.getByRole("checkbox", { name: /Noodle bar/ });
 
     await user.click(box());
+    await waitFor(() => expect(box()).toHaveProperty("checked", true));
+    expect(castVote).toHaveBeenCalledTimes(1);
+
     await user.click(box());
 
-    second.settle({ ok: true, data: visibleTally({ mySelection: [] }) });
-    await waitFor(() => expect(box()).toHaveProperty("checked", false));
+    // Still chosen, and the server was never asked a second time.
+    expect(box()).toHaveProperty("checked", true);
+    expect(castVote).toHaveBeenCalledTimes(1);
+  });
 
-    // The stale request fails. Rolling back here would restore a dead state.
-    first.fail(new Error("offline"));
-    await waitFor(() => expect(box()).toHaveProperty("checked", false));
-    expect(screen.queryByRole("alert")).toBeNull();
+  it("still lets a pick-any voter add another answer", async () => {
+    /*
+     * THE OTHER HALF, and the reason the lock is per answer rather than per
+     * ballot. "Pick as many as you like." is the poll's own setting speaking,
+     * so locking everything on the first tap would make the instruction a lie.
+     */
+    const user = userEvent.setup();
+    castVote.mockResolvedValue({
+      ok: true,
+      data: visibleTally({ mySelection: ["o-1"], respondentCount: 16 }),
+    });
+
+    render(<VoteCard initial={view(visibleTally(), true)} />);
+    await user.click(screen.getByRole("checkbox", { name: /Noodle bar/ }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("checkbox", { name: /Taco truck/ }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledTimes(2));
+  });
+
+  it("refuses a move on a single-answer poll", async () => {
+    /*
+     * One answer each: tapping a different answer used to move the vote, which
+     * is the case `cast_vote`'s CASE B exists for. The card no longer asks for
+     * it.
+     */
+    const user = userEvent.setup();
+    castVote.mockResolvedValue({
+      ok: true,
+      data: visibleTally({ mySelection: ["o-1"], respondentCount: 16 }),
+    });
+
+    render(<VoteCard initial={view(visibleTally())} />);
+    await user.click(screen.getByRole("radio", { name: /Noodle bar/ }));
+    await waitFor(() => expect(castVote).toHaveBeenCalledTimes(1));
+
+    await user.click(screen.getByRole("radio", { name: /Taco truck/ }));
+
+    expect(castVote).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("radio", { name: /Noodle bar/ })).toHaveProperty(
+      "checked",
+      true,
+    );
+  });
+
+  it("marks a locked answer as such, without taking it off the tab order", async () => {
+    /*
+     * `aria-disabled`, not `disabled`. A disabled control leaves the tab order,
+     * and on a locked poll the chosen answers are the ones carrying the voter's
+     * own result — the most worth landing on.
+     */
+    const user = userEvent.setup();
+    castVote.mockResolvedValue({
+      ok: true,
+      data: visibleTally({ mySelection: ["o-1"], respondentCount: 16 }),
+    });
+
+    render(<VoteCard initial={view(visibleTally(), true)} />);
+    const box = screen.getByRole("checkbox", { name: /Noodle bar/ });
+    await user.click(box);
+    await waitFor(() => expect(castVote).toHaveBeenCalledTimes(1));
+
+    /*
+     * ON THE CONTROL, not on its label — which is where this assertion first
+     * looked, matching a first implementation that put it there. Assistive
+     * technology announces the INPUT's state, so a label carrying
+     * `aria-disabled` left the lock invisible to a screen reader while being
+     * obvious on screen. Asserting the input is both the correct target and
+     * the reason the bug was found.
+     */
+    expect(box.getAttribute("aria-disabled")).toBe("true");
+    // Never `disabled`, which would take it off the tab order.
+    expect(box.hasAttribute("disabled")).toBe(false);
+    // And the answer nobody chose is still offered normally.
+    expect(
+      screen
+        .getByRole("checkbox", { name: /Taco truck/ })
+        .getAttribute("aria-disabled"),
+    ).toBeNull();
   });
 });
 
@@ -253,66 +321,13 @@ describe("a hidden tally is not revealed by a guess", () => {
 });
 
 describe("two answers in flight at once", () => {
-  it("ignores a late reply for the answer the voter moved away from", async () => {
-    const user = userEvent.setup();
-    const first = deferred<unknown>();
-    const second = deferred<unknown>();
-    castVote
-      .mockReturnValueOnce(first.promise)
-      .mockReturnValueOnce(second.promise);
-
-    // One answer each, so a tap on the second MOVES the vote off the first.
-    render(<VoteCard initial={view(visibleTally())} />);
-    await user.click(screen.getByRole("radio", { name: /Noodle bar/ }));
-    await user.click(screen.getByRole("radio", { name: /Taco truck/ }));
-
-    // The second reply lands first and is authoritative.
-    second.settle({
-      ok: true,
-      data: visibleTally({
-        mySelection: ["o-2"],
-        options: [
-          { id: "o-1", label: "Noodle bar", position: 1, voteCount: 10 },
-          { id: "o-2", label: "Taco truck", position: 2, voteCount: 6 },
-        ],
-      }),
-    });
-    await waitFor(() =>
-      expect(screen.getByRole("radio", { name: /Taco truck/ })).toHaveProperty(
-        "checked",
-        true,
-      ),
-    );
-
-    /*
-     * Now the abandoned first request answers. Keyed per option it was still
-     * "current" for its own key, so it was applied — flipping the selection
-     * back to an answer the voter had already left, with no error and nothing
-     * to explain it.
-     */
-    first.settle({
-      ok: true,
-      data: visibleTally({
-        mySelection: ["o-1"],
-        options: [
-          { id: "o-1", label: "Noodle bar", position: 1, voteCount: 11 },
-          { id: "o-2", label: "Taco truck", position: 2, voteCount: 5 },
-        ],
-      }),
-    });
-
-    await waitFor(() =>
-      expect(screen.getByRole("radio", { name: /Taco truck/ })).toHaveProperty(
-        "checked",
-        true,
-      ),
-    );
-    expect(screen.getByRole("radio", { name: /Noodle bar/ })).toHaveProperty(
-      "checked",
-      false,
-    );
-  });
-
+  /*
+   * "ignores a late reply for the answer the voter moved away from" was here
+   * and went with the move it described: a tap on a second answer no longer
+   * moves a single-answer vote, it is refused. The test below keeps the part
+   * that still happens — two answers of a PICK-ANY poll in flight at once,
+   * where one fails and must not erase the other.
+   */
   it("does not erase a confirmed vote when another answer fails", async () => {
     const user = userEvent.setup();
     const failing = deferred<unknown>();

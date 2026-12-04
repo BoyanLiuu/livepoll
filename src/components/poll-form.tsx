@@ -12,6 +12,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import {
+  Controller,
   useFieldArray,
   useForm,
   type FieldPath,
@@ -21,6 +22,7 @@ import {
   OptionInputList,
   type OptionRow,
 } from "@/components/option-input-list";
+import { ClosesAtField } from "@/components/closes-at-field";
 import { createPoll } from "@/lib/actions/poll";
 import { rememberCreatorToken } from "@/lib/creator";
 import {
@@ -259,13 +261,24 @@ export const PollForm = () => {
               Close voting at{" "}
               <span className="text-card-muted">(optional)</span>
             </label>
-            <input
-              id="f-closes"
-              type="datetime-local"
-              aria-describedby="closes-help"
-              aria-invalid={errors.closesAt !== undefined}
-              className="min-h-11 self-start rounded-control border border-card-rule px-3 py-2"
-              {...register("closesAt")}
+            {/*
+              A `Controller` rather than `register`, because the calendar is not
+              a native input and has no event to spread. The VALUE is still the
+              `datetime-local` string the schema already takes, so nothing about
+              validation changes — see `closes-at-field.tsx`.
+            */}
+            <Controller
+              control={control}
+              name="closesAt"
+              render={({ field }) => (
+                <ClosesAtField
+                  id="f-closes"
+                  describedBy="closes-help"
+                  invalid={errors.closesAt !== undefined}
+                  value={typeof field.value === "string" ? field.value : ""}
+                  onChange={field.onChange}
+                />
+              )}
             />
             <p
               id="closes-help"

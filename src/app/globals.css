@@ -393,3 +393,42 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+ * AN INVALID FIELD HAS TO LOOK INVALID, not merely report itself as one.
+ *
+ * Validation on submit already worked and the messages were already red — but
+ * `aria-invalid` was the ONLY thing that changed about the control, so a
+ * sighted person saw ordinary-looking inputs with twelve pixels of small text
+ * beneath them and read the whole submit as "nothing happened". It was reported
+ * as missing validation, which is exactly how it feels.
+ *
+ * Driven off `aria-invalid` rather than a class, so every field in the app gets
+ * it including ones added later: the attribute is already what React Hook Form
+ * sets, so a new field has nothing to remember.
+ *
+ * DELIBERATELY UNLAYERED, and this is the part that took two attempts. Inside
+ * `@layer base` it lost to `border-card-rule` on every input — not on
+ * specificity, which it wins, but because ANY utility beats ANY base rule,
+ * layer order being decided before selector weight. Unlayered CSS outranks
+ * every layer, which is the only placement that works without `!important` or
+ * repeating the condition in each component's className.
+ *
+ * `--error` rather than `--error-on-paper`: every form in this app sits on a
+ * cream card, and the light pink is for the dark page.
+ */
+[aria-invalid="true"] {
+  border-color: var(--error);
+  /* A second ring, so the signal survives for anyone who cannot tell a red
+     border from a green one of the same weight. */
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+/*
+ * The focus ring wins while the field is focused. Someone correcting an error
+ * is looking at the field they are in, and two rings fighting reads as a
+ * rendering fault rather than as emphasis.
+ */
+[aria-invalid="true"]:focus-visible {
+  box-shadow: none;
+}
