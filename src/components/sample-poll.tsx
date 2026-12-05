@@ -1,19 +1,27 @@
+"use client";
+
 /*
  * The landing illustration: one vote seen twice — the same poll on a phone and
  * on a bigger screen, both showing the same numbers.
  *
- * A SERVER COMPONENT, and inert. The prototype builds this out of real
- * `<button>` elements and captions it "Tap another answer on the phone and the
- * big screen follows", because there it is a live demo. Here it would be four
- * focusable controls that do nothing on the first screen a visitor meets, so
- * the buttons are gone and the caption no longer offers something the page
- * cannot do.
+ * `"use client"` AS OF 4 DECEMBER 2026, and it was a Server Component until
+ * then. The hooks force it, which is the only thing that earns the directive
+ * in this project (§8) — and what they buy is the page performing its own
+ * claim: the tally arrives once on load, the way it does on a real poll, and
+ * then holds. The caption underneath says the numbers "update as people vote";
+ * before this, the one place that sentence could have been demonstrated was
+ * sitting perfectly still.
  *
- * `aria-hidden` on the mock, with the description in the caption instead. A
- * screen reader walking "Noodle bar, 39%, 15 votes" on the landing page has no
- * way to tell this apart from a poll it could vote in — the numbers are
- * scenery, and the caption is what they actually mean.
+ * STILL INERT, and still `aria-hidden`. The prototype builds this from real
+ * `<button>`s and captions it "Tap another answer and the big screen follows",
+ * because there it is a live demo. Here that would be four focusable controls
+ * that do nothing on the first screen a visitor meets. A screen reader walking
+ * "Noodle bar, 39%, 15 votes" has no way to tell this apart from a poll it
+ * could vote in — the numbers are scenery, and the caption is what they mean.
  */
+
+import { motion, useTransform } from "motion/react";
+import { ARRIVE_STAGGER, useArrive } from "@/lib/arrive";
 
 const SAMPLE = [
   { label: "Noodle bar", votes: 15, percent: 39 },
@@ -22,20 +30,61 @@ const SAMPLE = [
   { label: "Picnic in the park", votes: 4, percent: 11 },
 ] as const;
 
+const TOTAL = SAMPLE.reduce((sum, option) => sum + option.votes, 0);
+
+/*
+ * TABULAR FIGURES ON EVERY CLIMBING NUMBER. Proportional digits are different
+ * widths, so a count passing through 11 → 38 shifts the text beside it on
+ * almost every frame and the whole row twitches. It is the single detail that
+ * separates a counter that was built from one that was assembled, and it costs
+ * one class.
+ */
+const FIGURES = "[font-variant-numeric:tabular-nums]";
+
+/** A number that climbs to its value once, on load. */
+const Arriving = ({
+  value,
+  delay = 0,
+  className = "",
+}: {
+  value: number;
+  delay?: number;
+  className?: string;
+}) => {
+  const motionValue = useArrive(value, delay);
+  // Rounded for display only: the underlying value stays fractional, so the
+  // easing is smooth rather than stepping between integers.
+  const shown = useTransform(motionValue, (current) => Math.round(current));
+
+  return <motion.span className={className}>{shown}</motion.span>;
+};
+
+/*
+ * `scaleX`, NEVER `width`. Animating width relayouts the row on every frame;
+ * a transform is composited and leaves the text beside it alone. The track
+ * keeps its own full width, so the bar grows inside a lane that was already
+ * there rather than pushing anything.
+ */
 const Bar = ({
   percent,
+  delay = 0,
   mine = false,
 }: {
   percent: number;
+  delay?: number;
   mine?: boolean;
-}) => (
-  <div className="h-1.5 w-full overflow-hidden rounded-pill bg-paper-3/40">
-    <div
-      className={`h-full rounded-pill ${mine ? "bg-accent-2" : "bg-accent"}`}
-      style={{ width: `${percent}%` }}
-    />
-  </div>
-);
+}) => {
+  const scaleX = useArrive(1, delay);
+
+  return (
+    <div className="h-1.5 w-full overflow-hidden rounded-pill bg-paper-3/40">
+      <motion.div
+        className={`h-full rounded-pill ${mine ? "bg-accent-2" : "bg-accent"}`}
+        style={{ width: `${percent}%`, scaleX, transformOrigin: "left" }}
+      />
+    </div>
+  );
+};
 
 export const SamplePoll = () => (
   <figure className="flex flex-col gap-3">
@@ -61,8 +110,14 @@ export const SamplePoll = () => (
           <span>12 have this open</span>
         </div>
 
+        {/*
+          THE TOTAL LEADS, with no delay, and the rows follow it. The headline
+          is what a room watches, so it starts first and is still climbing as
+          the bars fill underneath — which is the order votes actually land in.
+        */}
         <p className="font-display text-2xl text-ink">
-          38 <span className="text-base">votes</span>
+          <Arriving value={TOTAL} className={FIGURES} />{" "}
+          <span className="text-base">votes</span>
         </p>
 
         <p className="font-display text-lg text-ink">
@@ -70,15 +125,24 @@ export const SamplePoll = () => (
         </p>
 
         <ol className="flex flex-col gap-2">
-          {SAMPLE.map((option) => (
+          {SAMPLE.map((option, index) => (
             <li key={option.label} className="flex flex-col gap-1">
               <div className="flex items-baseline justify-between gap-3 text-sm text-ink">
                 <span>{option.label}</span>
-                <span className="text-xs text-ink-2">
-                  {option.votes} votes · {option.percent}%
+                <span className={`text-xs text-ink-2 ${FIGURES}`}>
+                  <Arriving
+                    value={option.votes}
+                    delay={index * ARRIVE_STAGGER}
+                  />{" "}
+                  votes ·{" "}
+                  <Arriving
+                    value={option.percent}
+                    delay={index * ARRIVE_STAGGER}
+                  />
+                  %
                 </span>
               </div>
-              <Bar percent={option.percent} />
+              <Bar percent={option.percent} delay={index * ARRIVE_STAGGER} />
             </li>
           ))}
         </ol>
@@ -103,9 +167,26 @@ export const SamplePoll = () => (
           >
             <div className="flex items-baseline justify-between gap-2 text-xs">
               <span>{option.label}</span>
-              <span>{option.percent}%</span>
+              {/*
+                THE SAME DELAY AS THE ROOM CARD'S MATCHING ROW, which is the
+                point of animating the phone at all. The caption claims every
+                copy shows the same numbers; two screens settling in step is
+                that claim demonstrated, where independent timings would quietly
+                contradict it.
+              */}
+              <span className={FIGURES}>
+                <Arriving
+                  value={option.percent}
+                  delay={index * ARRIVE_STAGGER}
+                />
+                %
+              </span>
             </div>
-            <Bar percent={option.percent} mine={index === 0} />
+            <Bar
+              percent={option.percent}
+              delay={index * ARRIVE_STAGGER}
+              mine={index === 0}
+            />
           </div>
         ))}
         <p className="text-[0.65rem] text-card-muted">One vote per browser.</p>
