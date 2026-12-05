@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 460" role="img" aria-label="How a vote travels: the voter's browser calls a Server Action, which calls livepoll.cast_vote in Postgres as one round trip and one transaction. A trigger then broadcasts the new tally on the poll's own channel, and every open browser patches its copy without reloading.">
+  <title>How a vote travels</title>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1 L10 6 L1 11" fill="none" stroke="#ffb37c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="460" rx="20" fill="#075930"/>
+
+  <!-- The write path, left to right. -->
+  <rect x="44" y="64" width="268" height="104" rx="14" fill="#f9f5ec"/>
+  <text x="68" y="104" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#032617">Voter’s browser</text>
+  <text x="68" y="138" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#42594c">One tap. No account.</text>
+
+  <path d="M322 116 H 392" stroke="#ffb37c" stroke-width="3" marker-end="url(#arrow)" fill="none"/>
+
+  <rect x="406" y="64" width="268" height="104" rx="14" fill="#f9f5ec"/>
+  <text x="430" y="104" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#032617">Server Action</text>
+  <text x="430" y="138" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#42594c">Validates. Mints the cookie.</text>
+
+  <path d="M684 116 H 754" stroke="#ffb37c" stroke-width="3" marker-end="url(#arrow)" fill="none"/>
+
+  <rect x="768" y="64" width="388" height="104" rx="14" fill="#f9f5ec" stroke="#f68953" stroke-width="3"/>
+  <text x="792" y="104" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#032617">livepoll.cast_vote()</text>
+  <text x="792" y="138" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#42594c">One round trip. One transaction.</text>
+
+  <text x="44" y="206" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#ffb37c">Atomic counters · locks in id order · one voter serialised</text>
+
+  <!-- Down into the broadcast, then back to every browser. -->
+  <path d="M962 220 V 276" stroke="#ffb37c" stroke-width="3" marker-end="url(#arrow)" fill="none"/>
+
+  <rect x="768" y="290" width="388" height="104" rx="14" fill="#f9f5ec"/>
+  <text x="792" y="330" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#032617">Broadcast on poll:&lt;id&gt;</text>
+  <text x="792" y="364" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#42594c">Sent by a database trigger.</text>
+
+  <path d="M754 342 H 332" stroke="#ffb37c" stroke-width="3" marker-end="url(#arrow)" fill="none"/>
+
+  <rect x="44" y="290" width="274" height="104" rx="14" fill="#f9f5ec"/>
+  <text x="68" y="330" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#032617">Every open browser</text>
+  <text x="68" y="364" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#42594c">Bars move. No reload.</text>
+
+  <text x="44" y="432" font-family="system-ui, -apple-system, sans-serif" font-size="20" fill="#ffb37c">A hidden tally is withheld from the payload, not hidden in the markup</text>
+</svg>
